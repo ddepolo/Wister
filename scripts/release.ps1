@@ -90,7 +90,9 @@ $latest = [ordered]@{
     platforms = $plataformas
 }
 [IO.File]::WriteAllText("$salida\latest.json", ($latest | ConvertTo-Json -Depth 5), $utf8)
-[IO.File]::WriteAllText("$salida\notas.md", $notas + "`n", $utf8)
+# SignPath Foundation pide que la política de firma figure en la página de cada versión.
+$politica = "Política de firma de código (code signing policy): https://github.com/ddepolo/Wister#política-de-firma-de-código-code-signing-policy"
+[IO.File]::WriteAllText("$salida\notas.md", $notas + "`n`n---`n`n" + $politica + "`n", $utf8)
 
 $sumas = Get-ChildItem $salida -Filter *.exe | Sort-Object Name | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name

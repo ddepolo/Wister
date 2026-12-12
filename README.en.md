@@ -9,7 +9,7 @@
 
 Transcription runs **on your PC** with [Whisper](https://github.com/openai/whisper) (through [whisper.cpp](https://github.com/ggml-org/whisper.cpp)). Your audio never leaves your computer: no accounts, no subscription, no telemetry. The network is only used to download the speech model when you ask for it, and to check for new versions (which can be turned off).
 
-> **Status: 0.4.0.** It works and is used daily, but it is an early release and may still change significantly.
+> **Status: 0.5.0.** It works and is used daily, but it is an early release and may still change significantly.
 
 ## Features
 
@@ -32,7 +32,29 @@ Wister transcribes any language Whisper supports (the UI offers Spanish, English
 
 ## Download
 
-Get the installer from the [latest release](https://github.com/ddepolo/Wister/releases/latest): `Wister_<version>_x64-setup.exe`. It uses the GPU through Vulkan and falls back to the CPU when there is no GPU or no video drivers; **Configuración → Usar la placa de video** switches to the CPU by hand. The installer is not signed yet, so SmartScreen will warn about an unknown publisher: **More info → Run anyway**. Wister checks GitHub for a new version when it starts and once a day (it only downloads `latest.json` and sends no data) and shows a banner on the home screen; installing is always up to you. The check can be turned off in **Configuración → Acerca de**.
+Get the installer from the [latest release](https://github.com/ddepolo/Wister/releases/latest): `Wister_<version>_x64-setup.exe`. It uses the GPU through Vulkan and falls back to the CPU when there is no GPU or no video drivers; **Configuración → Usar la placa de video** switches to the CPU by hand. The installer is not signed yet, so SmartScreen will warn about an unknown publisher: **More info → Run anyway** (see the [code signing policy](#code-signing-policy)). Wister checks GitHub for a new version when it starts and once a day (it only downloads `latest.json` and sends no data) and shows a banner on the home screen; installing is always up to you. The check can be turned off in **Configuración → Acerca de**.
+
+## Privacy
+
+- Audio is processed in memory and never written to disk.
+- No telemetry, analytics or automatic error reports.
+- The network is used only to download speech models when you ask for it, and to check for new versions: when Wister starts and once a day it downloads `latest.json` from GitHub Releases, sending no user data. The check can be turned off in **Configuración → Acerca de**.
+- Settings, the optional dictation history (text only, never audio) and a log (timings, errors and PC details, never the dictated text) stay on your PC, under `%APPDATA%r.wister.app` and `%LOCALAPPDATA%r.wister.app`.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+*The application to SignPath Foundation is under review; until it is approved, installers are released unsigned.*
+
+- Only installers built by GitHub Actions from the source code in this repository are signed, and every release is approved by hand before signing.
+- No third-party programs are signed: the libraries Wister uses are compiled into its executable.
+- Team roles:
+  - Committers (may change the code without review): [ddepolo](https://github.com/ddepolo)
+  - Reviewers (review changes from other people, such as pull requests): [ddepolo](https://github.com/ddepolo)
+  - Approvers (approve every signing request): [ddepolo](https://github.com/ddepolo)
+- All team members use multi-factor authentication on GitHub and SignPath.
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception that can be turned off: the new-version check described in [Privacy](#privacy), which sends no user data.
 
 ## Building
 

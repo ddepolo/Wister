@@ -40,7 +40,7 @@ Bajá `Wister_<versión>_x64-setup.exe` de la [última versión](https://github.
 
 Se instala solo para tu usuario, sin permisos de administrador. El modelo de voz se baja después, desde el asistente de primer uso.
 
-Como el instalador todavía no está firmado, Windows SmartScreen va a avisar que es de un editor desconocido: **Más información → Ejecutar de todas formas**. Si querés verificar lo que bajaste, cada versión trae un `SHA256SUMS.txt` (`Get-FileHash .\Wister_...exe` en PowerShell).
+Como el instalador todavía no está firmado, Windows SmartScreen va a avisar que es de un editor desconocido: **Más información → Ejecutar de todas formas**. Cómo se van a firmar está en la [política de firma de código](#política-de-firma-de-código-code-signing-policy). Si querés verificar lo que bajaste, cada versión trae un `SHA256SUMS.txt` (`Get-FileHash .\Wister_...exe` en PowerShell).
 
 Para actualizar: **Configuración → Buscar actualizaciones**. Si tenías el instalador "solo CPU" de las versiones anteriores, se actualiza solo a este.
 
@@ -81,6 +81,21 @@ Los modelos se guardan en `%LOCALAPPDATA%\Wister\data\models`.
 - La configuración se guarda en `%APPDATA%\ar.wister.app\config.json`.
 - El historial de dictados (el texto, no el audio) se guarda en `%APPDATA%\ar.wister.app\historial.db`, y solo si la opción está activada. "Borrar todo" lo elimina del archivo.
 - Un registro de funcionamiento (tiempos, errores y datos de la PC, nunca el texto dictado) se guarda en `%LOCALAPPDATA%\ar.wister.app\logs\wister.log`. Solo sale de tu PC si exportás el diagnóstico y lo compartís.
+
+## Política de firma de código (Code signing policy)
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+*La postulación a SignPath Foundation está en revisión; hasta que se apruebe, los instaladores salen sin firmar.*
+
+- Se firman solo los instaladores que se compilan en GitHub Actions a partir del código de este repositorio, y cada versión se aprueba a mano antes de firmarla.
+- No se firman programas de terceros: las bibliotecas que usa Wister se compilan dentro del ejecutable.
+- Roles:
+  - Autores (pueden cambiar el código sin revisión): [ddepolo](https://github.com/ddepolo)
+  - Revisores (revisan los cambios de otras personas, como los pull requests): [ddepolo](https://github.com/ddepolo)
+  - Aprobadores (aprueban cada firma): [ddepolo](https://github.com/ddepolo)
+- Todos los miembros usan verificación en dos pasos en GitHub y en SignPath.
+- Privacidad: este programa no transfiere información a otros sistemas en red, salvo que lo pida el usuario o la persona que lo instala u opera, con una excepción que se puede apagar: el aviso de versiones nuevas, que al abrir Wister y una vez por día le pide a GitHub el archivo `latest.json` sin mandar ningún dato del usuario (Configuración → Acerca de). El detalle está en [Privacidad](#privacidad).
 
 ## Compilar desde el código
 
@@ -127,10 +142,8 @@ docs/                 arquitectura y mediciones
 
 **Próximo**
 - Instaladores compilados en GitHub y firmados, para que Windows no avise que el editor es desconocido.
-- Tema claro, oscuro o automático, y el idioma desde la bandeja.
 
 **Más adelante**
-- Modo manos libres (tocar para empezar y para terminar).
 - Post-procesado opcional con un modelo de lenguaje local, para sacar muletillas y ajustar el tono.
 - macOS y Linux.
 
