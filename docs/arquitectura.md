@@ -38,7 +38,7 @@ crates/wister-core/         biblioteca sin Tauri, reutilizable
 crates/wister-cli/          bin `wister`: dictate, transcribe, bench, download...
 src-tauri/                  la app
   src/main.rs               arranque, ventanas, plugins y comandos
-  src/bandeja.rs            ícono de la bandeja y su menú (con el submenú de micrófonos)
+  src/bandeja.rs            ícono de la bandeja y su menú (con los submenús de micrófono e idioma)
   src/volumen.rs            volumen y silencio del micrófono (IAudioEndpointVolume)
   src/hotkey.rs             Detector (máquina de estados del atajo) + Raw Input
   src/dictado.rs            hilo de dictado: modelo, grabación, transcripción, estado
@@ -98,6 +98,8 @@ Wister escucha el teclado con **Raw Input** (`RegisterRawInputDevices` con `RIDE
 - Atajos permitidos: `Ctrl`, `Shift` y `Alt` de cada lado, y F1–F24. `Win` no, porque Raw Input solo observa y no puede impedir que abra el menú Inicio (para eso haría falta un hook que inyecte `VK_NONE`, como AutoHotkey). Las letras tampoco, porque se escribirían mientras se dicta.
 
 El `Detector` es una máquina de estados sin nada de Win32 y con tests: `Reposo → Activo → (Fin | Cancelado)`, ignorando las repeticiones automáticas de las teclas.
+
+**Manos libres** (`manos_libres` en la configuración): un toque corto, que si no sería `Cancelado { ToqueCorto }`, pasa a `ManosLibres` y emite el evento del mismo nombre; el hilo de dictado confirma la grabación en el acto, sin esperar el plazo de 300 ms. El próximo momento en que estén todas las teclas del atajo abajo emite `Fin` (al apretar, no al soltar) y espera a que se suelten. En ese estado las demás teclas no cancelan, salvo `Esc`: el usuario tiene las manos libres y puede estar usando el teclado. `hotkey::configurar` solo reinicia el detector si cambiaron las teclas o el modo, para que guardar otra opción no corte un dictado en curso.
 
 ### Audio (`wister-core/src/audio.rs`)
 
@@ -202,8 +204,8 @@ Si un dictado va a la misma ventana que el anterior antes de 60 s, se le antepon
 - Barra lateral con Inicio, Historial, Diccionario y Configuración, el estado del dictado y "Salir de Wister" (con confirmación: cerrar la ventana solo la esconde en la bandeja).
 - Las secciones quedan montadas y se ocultan con `hidden`: así no se pierden la búsqueda del historial ni el progreso de una descarga al cambiar de sección.
 - "Copiar el último dictado" copia al portapapeles y avisa en el overlay (`overlay::avisar`). Pegarlo directamente no es confiable: al abrir el menú el foco pasa a la barra de tareas y Windows no deja devolvérselo a otra app.
-- Bandeja (`bandeja.rs`): doble clic abre la ventana; el menú (Abrir Wister, Copiar el último dictado, Micrófono, Salir) va solo en el clic derecho, porque con el izquierdo el primer clic abriría el menú y el doble clic no llegaría. El submenú Micrófono se rearma cuando el mouse entra al ícono (`TrayIconEvent::Enter`, antes de que se pueda abrir el menú) y cada vez que se guarda la configuración. Los ids de los ítems son `mic:<nombre>`; en el texto, `&` se duplica porque Windows lo toma como tecla de acceso.
-- `guardar_config` emite el evento `config`: así la ventana se entera de un micrófono elegido desde la bandeja.
+- Bandeja (`bandeja.rs`): doble clic abre la ventana; el menú (Abrir Wister, Copiar el último dictado, Micrófono, Idioma, Salir) va solo en el clic derecho, porque con el izquierdo el primer clic abriría el menú y el doble clic no llegaría. El submenú Micrófono se rearma cuando el mouse entra al ícono (`TrayIconEvent::Enter`, antes de que se pueda abrir el menú) y cada vez que se guarda la configuración. Los ids de los ítems son `mic:<nombre>` e `idioma:<código>` (la lista de idiomas repite la de `src/tipos.ts`); en el texto, `&` se duplica porque Windows lo toma como tecla de acceso.
+- `guardar_config` emite el evento `config`: así la ventana se entera de un micrófono o un idioma elegido desde la bandeja.
 - El logo se importa con `?no-inline`: si Vite lo embebiera como `data:`, la CSP no lo dejaría cargar.
 
 ### Modelos (`wister-core/src/models.rs`)

@@ -445,6 +445,13 @@ impl Dictado {
                 self.grabar();
                 return;
             }
+            // Fue un toque y no un atajo común: se muestra ya, sin esperar el plazo.
+            Evento::ManosLibres => {
+                if self.grabacion.as_ref().is_some_and(|g| !g.confirmada) {
+                    self.confirmar();
+                }
+                return;
+            }
             Evento::Cancelado { motivo } => {
                 // Se descarta lo grabado sin transcribir. Si ni se había confirmado, fue
                 // un atajo común o un toque: no vale la pena anotarlo en el historial.

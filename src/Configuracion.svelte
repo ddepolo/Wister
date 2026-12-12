@@ -400,6 +400,15 @@
   <label class="casilla">
     <input
       type="checkbox"
+      checked={config.manos_libres}
+      onchange={(e) => aplicar({ manos_libres: e.currentTarget.checked })}
+    />
+    Manos libres: un toque al atajo empieza a grabar y otro toque termina (<kbd>Esc</kbd> cancela)
+  </label>
+
+  <label class="casilla">
+    <input
+      type="checkbox"
       checked={config.mostrar_overlay}
       onchange={(e) => aplicar({ mostrar_overlay: e.currentTarget.checked })}
     />

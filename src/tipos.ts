@@ -53,6 +53,8 @@ export type Config = {
   mostrar_overlay: boolean;
   sonidos: boolean;
   atajo: number[];
+  /** Un toque corto al atajo empieza a grabar y el próximo termina. */
+  manos_libres: boolean;
   guardar_historial: boolean;
   /** Palabras del diccionario personal. */
   vocabulario: string[];

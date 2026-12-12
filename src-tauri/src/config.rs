@@ -33,6 +33,8 @@ pub struct Config {
     pub sonidos: bool,
     /// Teclas del atajo (códigos virtuales de Windows, con lado).
     pub atajo: Vec<u32>,
+    /// Un toque corto al atajo deja grabando hasta el próximo toque (ver `hotkey`).
+    pub manos_libres: bool,
     /// Si cada dictado se guarda en el historial (`historial.db`).
     pub guardar_historial: bool,
     /// Palabras del diccionario personal, que se le pasan a Whisper como pista.
@@ -68,6 +70,7 @@ impl Default for Config {
             mostrar_overlay: true,
             sonidos: false,
             atajo: hotkey::ATAJO_POR_DEFECTO.to_vec(),
+            manos_libres: false,
             guardar_historial: true,
             vocabulario: Vec::new(),
             reemplazos: Vec::new(),
@@ -170,14 +173,14 @@ pub fn guardar_config(app: AppHandle, config: Config) -> Result<(), String> {
     guardar(&app, &config).map_err(|e| format!("{e:#}"))?;
     aplicar_tema(&app, config.tema);
     #[cfg(windows)]
-    hotkey::cambiar_teclas(&config.atajo);
+    hotkey::configurar(&config.atajo, config.manos_libres);
     // Si Wister todavía está arrancando, el hilo de dictado va a leer el archivo recién guardado.
     if let Some(actual) = app.try_state::<ConfigActual>() {
         if let Ok(mut c) = actual.0.lock() {
             *c = config.clone();
         }
     }
-    // La ventana se entera de los cambios que vienen de la bandeja (el micrófono), y
+    // La ventana se entera de los cambios que vienen de la bandeja (micrófono, idioma), y
     // la bandeja, de los que vienen de la ventana.
     let _ = app.emit("config", &config);
     crate::bandeja::actualizar(&app);
@@ -398,6 +401,7 @@ mod tests {
         assert!(c.mostrar_overlay);
         assert!(!c.sonidos);
         assert_eq!(c.atajo, hotkey::ATAJO_POR_DEFECTO);
+        assert!(!c.manos_libres);
         assert!(c.guardar_historial);
         assert!(c.vocabulario.is_empty());
         assert!(c.reemplazos.is_empty());
@@ -440,6 +444,7 @@ mod tests {
             mostrar_overlay: false,
             sonidos: true,
             atajo: vec![0xA3],
+            manos_libres: true,
             guardar_historial: false,
             vocabulario: vec!["Wister".into(), "Tauri".into()],
             reemplazos: vec![Reemplazo {

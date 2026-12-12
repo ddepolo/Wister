@@ -1,5 +1,5 @@
 //! Ícono de la bandeja: doble clic abre la ventana; el clic derecho, el menú, que
-//! también deja elegir el micrófono.
+//! también deja elegir el micrófono y el idioma.
 
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -14,6 +14,18 @@ const VENTANA_CONFIG: &str = "config";
 const MIC_PREDETERMINADO: &str = "mic-predeterminado";
 const PREFIJO_MIC: &str = "mic:";
 const COPIAR_ULTIMO: &str = "copiar-ultimo";
+const PREFIJO_IDIOMA: &str = "idioma:";
+
+/// Los mismos de `IDIOMAS` en `src/tipos.ts`, con nombres más cortos para el menú.
+const IDIOMAS: [(&str, &str); 7] = [
+    ("es", "Español"),
+    ("en", "Inglés"),
+    ("pt", "Portugués"),
+    ("fr", "Francés"),
+    ("it", "Italiano"),
+    ("de", "Alemán"),
+    ("auto", "Detectar automáticamente"),
+];
 
 pub fn crear(app: &AppHandle) -> tauri::Result<()> {
     let mut bandeja = TrayIconBuilder::with_id(ID)
@@ -44,6 +56,8 @@ pub fn crear(app: &AppHandle) -> tauri::Result<()> {
             id => {
                 if let Some(nombre) = id.strip_prefix(PREFIJO_MIC) {
                     elegir_microfono(app, Some(nombre.to_owned()));
+                } else if let Some(codigo) = id.strip_prefix(PREFIJO_IDIOMA) {
+                    elegir_idioma(app, codigo);
                 }
             }
         });
@@ -80,9 +94,32 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         None::<&str>,
     )?;
     let microfono = submenu_microfono(app)?;
+    let idioma = submenu_idioma(app)?;
     let separador = PredefinedMenuItem::separator(app)?;
     let salir = MenuItem::with_id(app, "salir", "Salir", true, None::<&str>)?;
-    Menu::with_items(app, &[&abrir, &copiar, &microfono, &separador, &salir])
+    Menu::with_items(
+        app,
+        &[&abrir, &copiar, &microfono, &idioma, &separador, &salir],
+    )
+}
+
+fn submenu_idioma(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    let elegido = config::obtener_config(app.clone()).idioma;
+    let items = IDIOMAS
+        .iter()
+        .map(|(codigo, nombre)| {
+            CheckMenuItem::with_id(
+                app,
+                format!("{PREFIJO_IDIOMA}{codigo}"),
+                *nombre,
+                true,
+                elegido == *codigo,
+                None::<&str>,
+            )
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+    Submenu::with_items(app, "Idioma", true, &refs)
 }
 
 fn submenu_microfono(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
@@ -140,6 +177,14 @@ fn elegir_microfono(app: &AppHandle, nombre: Option<String>) {
     c.microfono = nombre;
     if let Err(e) = config::guardar_config(app.clone(), c) {
         log::warn!("no se pudo cambiar el micrófono: {e}");
+    }
+}
+
+fn elegir_idioma(app: &AppHandle, codigo: &str) {
+    let mut c = config::obtener_config(app.clone());
+    c.idioma = codigo.to_owned();
+    if let Err(e) = config::guardar_config(app.clone(), c) {
+        log::warn!("no se pudo cambiar el idioma: {e}");
     }
 }
 

@@ -6,6 +6,9 @@
 //! Las teclas del atajo nunca se tragan: le siguen llegando a la app activa.
 //! Por eso, si mientras el atajo está apretado se toca cualquier otra tecla
 //! (`Ctrl+Shift+T`, `Ctrl+Shift+←`...), el dictado se cancela.
+//!
+//! Con manos libres, un toque corto (que si no se descartaría) deja grabando sin
+//! tener que mantener nada: el próximo toque termina y `Esc` cancela.
 
 // Fuera de Windows todavía no hay nada que alimente al detector (Fase 3).
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -16,6 +19,7 @@ use serde::Serialize;
 
 /// Códigos de tecla virtual de Windows, que distinguen izquierda y derecha.
 pub mod vk {
+    pub const ESCAPE: u32 = 0x1B;
     pub const LSHIFT: u32 = 0xA0;
     pub const LCONTROL: u32 = 0xA2;
 }
@@ -47,7 +51,10 @@ pub const DURACION_MINIMA: Duration = Duration::from_millis(300);
 pub enum Evento {
     /// Se apretaron todas las teclas del atajo: empezar a grabar.
     Inicio,
-    /// Se soltó el atajo después de al menos `DURACION_MINIMA`: transcribir.
+    /// Fue un toque corto con manos libres: seguir grabando hasta el próximo toque.
+    ManosLibres,
+    /// Se soltó el atajo después de al menos `DURACION_MINIMA`, o se volvió a tocar
+    /// con manos libres: transcribir.
     Fin { ms: u64 },
     /// Se tocó otra tecla o fue un toque corto: descartar lo grabado.
     Cancelado { motivo: Motivo },
@@ -66,30 +73,55 @@ enum Estado {
     Activo {
         desde: Instant,
     },
-    /// Cancelado mientras el atajo sigue apretado: esperar a que se suelte.
+    /// Grabando con manos libres, con el atajo ya suelto.
+    ManosLibres {
+        desde: Instant,
+    },
+    /// Cancelado (o terminado con manos libres) mientras el atajo sigue apretado: esperar a que se suelte.
     Cancelado,
 }
 
 #[derive(Debug)]
 pub struct Detector {
     teclas: Vec<u32>,
+    manos_libres: bool,
     apretadas: Vec<bool>,
     estado: Estado,
 }
 
 impl Detector {
-    pub fn new(teclas: &[u32]) -> Self {
+    pub fn new(teclas: &[u32], manos_libres: bool) -> Self {
         Self {
             teclas: teclas.to_vec(),
+            manos_libres,
             apretadas: vec![false; teclas.len()],
             estado: Estado::Reposo,
+        }
+    }
+
+    /// El mismo atajo, empezando de cero.
+    fn reiniciado(&self) -> Self {
+        Self::new(&self.teclas, self.manos_libres)
+    }
+
+    fn todas_apretadas(&self) -> bool {
+        self.apretadas.iter().all(|&a| a)
+    }
+
+    /// Si queda alguna tecla del atajo apretada, hay que esperar a que se suelte antes
+    /// de poder volver a empezar.
+    fn despues_de_terminar(&self) -> Estado {
+        if self.apretadas.iter().any(|&a| a) {
+            Estado::Cancelado
+        } else {
+            Estado::Reposo
         }
     }
 
     /// Procesa una tecla. `ahora` se pasa desde afuera para poder testear los tiempos.
     pub fn tecla(&mut self, codigo: u32, abajo: bool, ahora: Instant) -> Option<Evento> {
         let Some(i) = self.teclas.iter().position(|&t| t == codigo) else {
-            return self.otra_tecla(abajo);
+            return self.otra_tecla(codigo, abajo);
         };
         // Las repeticiones automáticas llegan como más keydown: se ignoran.
         if self.apretadas[i] == abajo {
@@ -98,22 +130,35 @@ impl Detector {
         self.apretadas[i] = abajo;
 
         match (&self.estado, abajo) {
-            (Estado::Reposo, true) if self.apretadas.iter().all(|&a| a) => {
+            (Estado::Reposo, true) if self.todas_apretadas() => {
                 self.estado = Estado::Activo { desde: ahora };
                 Some(Evento::Inicio)
             }
             (Estado::Activo { desde }, false) => {
-                let duracion = ahora.saturating_duration_since(*desde);
+                let desde = *desde;
+                let duracion = ahora.saturating_duration_since(desde);
                 self.estado = Estado::Reposo;
                 Some(if duracion < DURACION_MINIMA {
-                    Evento::Cancelado {
-                        motivo: Motivo::ToqueCorto,
+                    if self.manos_libres {
+                        // Las demás teclas del atajo se van a soltar enseguida: el
+                        // próximo toque se reconoce cuando estén todas apretadas otra vez.
+                        self.estado = Estado::ManosLibres { desde };
+                        Evento::ManosLibres
+                    } else {
+                        Evento::Cancelado {
+                            motivo: Motivo::ToqueCorto,
+                        }
                     }
                 } else {
                     Evento::Fin {
                         ms: duracion.as_millis() as u64,
                     }
                 })
+            }
+            (Estado::ManosLibres { desde }, true) if self.todas_apretadas() => {
+                let ms = ahora.saturating_duration_since(*desde).as_millis() as u64;
+                self.estado = Estado::Cancelado;
+                Some(Evento::Fin { ms })
             }
             (Estado::Cancelado, false) => {
                 self.estado = Estado::Reposo;
@@ -123,19 +168,26 @@ impl Detector {
         }
     }
 
-    fn otra_tecla(&mut self, abajo: bool) -> Option<Evento> {
-        if abajo && matches!(self.estado, Estado::Activo { .. }) {
-            self.estado = Estado::Cancelado;
-            return Some(Evento::Cancelado {
-                motivo: Motivo::OtraTecla,
-            });
+    fn otra_tecla(&mut self, codigo: u32, abajo: bool) -> Option<Evento> {
+        if !abajo {
+            return None;
         }
-        None
+        match self.estado {
+            Estado::Activo { .. } => self.estado = Estado::Cancelado,
+            // Con manos libres se puede seguir usando el teclado: solo `Esc` cancela.
+            Estado::ManosLibres { .. } if codigo == vk::ESCAPE => {
+                self.estado = self.despues_de_terminar()
+            }
+            _ => return None,
+        }
+        Some(Evento::Cancelado {
+            motivo: Motivo::OtraTecla,
+        })
     }
 }
 
 #[cfg(windows)]
-pub use windows::{cambiar_teclas, escuchar, pausar};
+pub use windows::{configurar, escuchar, pausar};
 
 #[cfg(windows)]
 mod windows {
@@ -165,11 +217,14 @@ mod windows {
     static ATAJO: OnceLock<Atajo> = OnceLock::new();
     static PAUSADO: AtomicBool = AtomicBool::new(false);
 
-    /// Cambia las teclas del atajo sin reiniciar la escucha.
-    pub fn cambiar_teclas(teclas: &[u32]) {
+    /// Cambia el atajo sin reiniciar la escucha. Si no cambió nada, no hace nada: así
+    /// guardar otra opción no corta un dictado con manos libres.
+    pub fn configurar(teclas: &[u32], manos_libres: bool) {
         if let Some(atajo) = ATAJO.get() {
             if let Ok(mut d) = atajo.detector.lock() {
-                *d = Detector::new(teclas);
+                if d.teclas != teclas || d.manos_libres != manos_libres {
+                    *d = Detector::new(teclas, manos_libres);
+                }
             }
         }
     }
@@ -181,8 +236,7 @@ mod windows {
         if !pausado {
             if let Some(atajo) = ATAJO.get() {
                 if let Ok(mut d) = atajo.detector.lock() {
-                    let teclas = d.teclas.clone();
-                    *d = Detector::new(&teclas);
+                    *d = d.reiniciado();
                 }
             }
         }
@@ -196,9 +250,13 @@ mod windows {
     /// sin teclas. En una PC de prueba, algún programa (NVIDIA App, Steam, ChatGPT...)
     /// se comía `Ctrl` y `Shift` así. Raw Input recibe una copia de todo lo que llega
     /// al sistema y nadie puede interponerse.
-    pub fn escuchar(teclas: &[u32], enviar: impl Fn(Evento) + Send + Sync + 'static) -> Result<()> {
+    pub fn escuchar(
+        teclas: &[u32],
+        manos_libres: bool,
+        enviar: impl Fn(Evento) + Send + Sync + 'static,
+    ) -> Result<()> {
         let atajo = Atajo {
-            detector: Mutex::new(Detector::new(teclas)),
+            detector: Mutex::new(Detector::new(teclas, manos_libres)),
             enviar: Box::new(enviar),
         };
         if ATAJO.set(atajo).is_err() {
@@ -368,9 +426,27 @@ mod tests {
     impl Prueba {
         fn new() -> Self {
             Self {
-                detector: Detector::new(&ATAJO_POR_DEFECTO),
+                detector: Detector::new(&ATAJO_POR_DEFECTO, false),
                 t0: Instant::now(),
             }
+        }
+        fn manos_libres() -> Self {
+            Self {
+                detector: Detector::new(&ATAJO_POR_DEFECTO, true),
+                t0: Instant::now(),
+            }
+        }
+        /// Toca el atajo: aprieta las dos teclas en `ms` y las suelta 100 ms después.
+        fn tocar(&mut self, ms: u64) -> Vec<Evento> {
+            [
+                self.tecla(vk::LCONTROL, true, ms),
+                self.tecla(vk::LSHIFT, true, ms),
+                self.tecla(vk::LSHIFT, false, ms + 100),
+                self.tecla(vk::LCONTROL, false, ms + 100),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
         }
         fn tecla(&mut self, codigo: u32, abajo: bool, ms: u64) -> Option<Evento> {
             let ahora = self.t0 + Duration::from_millis(ms);
@@ -446,5 +522,51 @@ mod tests {
         let mut p = Prueba::new();
         p.tecla(RCONTROL, true, 0);
         assert_eq!(p.tecla(vk::LSHIFT, true, 0), None);
+    }
+
+    #[test]
+    fn con_manos_libres_un_toque_empieza_y_otro_termina() {
+        let mut p = Prueba::manos_libres();
+        assert_eq!(p.tocar(0), [Evento::Inicio, Evento::ManosLibres]);
+        assert_eq!(p.tocar(5000), [Evento::Fin { ms: 5000 }]);
+        // Después se puede volver a dictar de las dos formas.
+        assert_eq!(p.tocar(6000), [Evento::Inicio, Evento::ManosLibres]);
+    }
+
+    #[test]
+    fn con_manos_libres_mantener_apretado_sigue_andando() {
+        let mut p = Prueba::manos_libres();
+        p.tecla(vk::LCONTROL, true, 0);
+        assert_eq!(p.tecla(vk::LSHIFT, true, 0), Some(Evento::Inicio));
+        assert_eq!(
+            p.tecla(vk::LSHIFT, false, 2000),
+            Some(Evento::Fin { ms: 2000 })
+        );
+    }
+
+    #[test]
+    fn con_manos_libres_las_otras_teclas_no_cortan_y_esc_cancela() {
+        let mut p = Prueba::manos_libres();
+        p.tocar(0);
+        assert_eq!(p.tecla(A, true, 500), None);
+        assert_eq!(p.tecla(A, false, 550), None);
+        // Ctrl solo (Ctrl+C, por ejemplo) tampoco termina.
+        assert_eq!(p.tecla(vk::LCONTROL, true, 600), None);
+        assert_eq!(p.tecla(vk::LCONTROL, false, 650), None);
+        assert_eq!(
+            p.tecla(vk::ESCAPE, true, 1000),
+            Some(Evento::Cancelado {
+                motivo: Motivo::OtraTecla
+            })
+        );
+        p.tecla(vk::ESCAPE, false, 1050);
+        assert_eq!(p.tocar(2000), [Evento::Inicio, Evento::ManosLibres]);
+    }
+
+    #[test]
+    fn sin_manos_libres_esc_es_otra_tecla_cualquiera() {
+        let mut p = Prueba::new();
+        p.tocar(0);
+        assert_eq!(p.tecla(vk::ESCAPE, true, 500), None);
     }
 }

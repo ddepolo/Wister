@@ -41,17 +41,13 @@ Principios que no se negocian:
 
 ## Estado
 
-**Versión 0.4.0**: dictado push-to-talk completo (atajo, grabación, transcripción, pegado) con VAD, overlay, ventana con barra lateral (Inicio con estadísticas, Historial en SQLite, Diccionario con vocabulario, reemplazos y comandos de voz, Configuración), asistente de primer uso, micrófono y su volumen (también desde la bandeja), copiar el último dictado desde la bandeja, registro de funcionamiento, prueba de rendimiento y exportar diagnóstico, aviso de RAM al elegir un modelo, actualización con un botón y un solo instalador NSIS en GitHub Releases (Vulkan, con la CPU si no hay drivers o si se apaga "Usar la placa de video"). El detalle está en `CHANGELOG.md`.
+**Versión 0.5.0**: dictado push-to-talk completo (atajo, grabación, transcripción, pegado), con modo manos libres opcional (un toque empieza, otro termina, `Esc` cancela), VAD, overlay, ventana con barra lateral (Inicio con estadísticas, Historial en SQLite, Diccionario con vocabulario, reemplazos y comandos de voz, Configuración), asistente de primer uso, micrófono, su volumen e idioma (también desde la bandeja), tema claro/oscuro/automático, aviso de versión nueva, copiar el último dictado desde la bandeja, registro de funcionamiento, prueba de rendimiento y exportar diagnóstico, aviso de RAM al elegir un modelo, actualización con un botón y un solo instalador NSIS en GitHub Releases (Vulkan, con la CPU si no hay drivers o si se apaga "Usar la placa de video"). El detalle está en `CHANGELOG.md`.
 
 Cancelar un dictado con `Esc` ya funciona: cualquier otra tecla apretada mientras se graba lo cancela.
 
-Pendiente para la 0.5.0, en orden aproximado de prioridad:
+Pendiente para la 0.6.0:
 
-Hecho sin publicar (ver `CHANGELOG.md`): tema claro/oscuro/automático y aviso de versión nueva; salen primero en la `0.5.0-beta.1`.
-
-1. **Idioma en la bandeja**, como el micrófono.
-2. **Modo manos libres**: tocar el atajo para empezar y otra vez para terminar. Toca `hotkey::Detector`, que es delicado.
-3. **Instaladores compilados en GitHub Actions y firmados** con SignPath Foundation (gratis para proyectos libres; firma solo lo compilado en CI). Arrancar la postulación temprano, porque tarda.
+1. **Instaladores compilados en GitHub Actions y firmados** con SignPath Foundation (gratis para proyectos libres; firma solo lo compilado en CI). Arrancar la postulación temprano, porque tarda.
 
 Más adelante: post-procesado con un LLM local, estilos por app, macOS y Linux.
 

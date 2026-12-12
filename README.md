@@ -52,7 +52,9 @@ Para actualizar: **Configuración → Buscar actualizaciones**. Si tenías el in
 
 Si mientras tenés el atajo apretado tocás otra tecla, se cancela: así los atajos comunes como `Ctrl+Shift+T` siguen funcionando. Un toque de menos de 300 ms también se ignora.
 
-Con doble clic en el ícono de la bandeja (o clic derecho → "Abrir Wister") se abre la ventana: en **Inicio** están tus estadísticas (palabras dictadas, tiempo ahorrado, días seguidos) y los últimos dictados; en **Historial**, todo lo que dictaste, con buscador; y en **Configuración**, el modelo, el micrófono y su volumen, el idioma, el atajo, la onda en pantalla, los sonidos, el arranque con Windows y el diagnóstico. El micrófono también se elige con clic derecho en el ícono de la bandeja → Micrófono.
+Para dictados largos está el modo **manos libres** (Configuración → Dictado): un toque corto al atajo empieza a grabar, hablás con las manos sueltas y otro toque termina. Mientras graba podés seguir usando el teclado; `Esc` cancela.
+
+Con doble clic en el ícono de la bandeja (o clic derecho → "Abrir Wister") se abre la ventana: en **Inicio** están tus estadísticas (palabras dictadas, tiempo ahorrado, días seguidos) y los últimos dictados; en **Historial**, todo lo que dictaste, con buscador; y en **Configuración**, el modelo, el micrófono y su volumen, el idioma, el atajo, la onda en pantalla, los sonidos, el arranque con Windows y el diagnóstico. El micrófono y el idioma también se eligen con clic derecho en el ícono de la bandeja.
 
 Si no sabés qué modelo usar, **Configuración → Diagnóstico → Prueba de rendimiento**: leés una frase y Wister la transcribe con cada modelo que tenés descargado, te muestra cuánto tarda y cuánto acierta cada uno, y te recomienda uno.
 

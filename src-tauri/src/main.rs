@@ -142,7 +142,7 @@ fn iniciar_dictado(app: &AppHandle) -> anyhow::Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.manage(dictado::CanalDictado(tx.clone()));
     #[cfg(windows)]
-    hotkey::escuchar(&config.atajo, move |evento| {
+    hotkey::escuchar(&config.atajo, config.manos_libres, move |evento| {
         let _ = tx.send(dictado::Mensaje::Atajo(evento));
     })?;
     #[cfg(not(windows))]
