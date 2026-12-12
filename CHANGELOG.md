@@ -4,8 +4,14 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 
 ## [Sin publicar]
 
+## [0.5.0] - 2026-12-11
+
+Modo manos libres, idioma desde la bandeja, tema claro u oscuro y aviso de versiones nuevas.
+
 ### Agregado
 
+- **Manos libres** (Configuración → Dictado, apagado por defecto): un toque corto al atajo empieza a grabar sin tener que mantenerlo apretado, y el próximo toque termina y transcribe. Mientras tanto se puede seguir usando el teclado; `Esc` cancela. Mantener apretado el atajo sigue funcionando igual.
+- **Idioma en la bandeja**: clic derecho en el ícono → Idioma, como el micrófono.
 - Configuración → Apariencia: tema **Automático** (como Windows), **Claro** u **Oscuro**. Cambia también la barra de título.
 - **Aviso de versión nueva**: al minuto de abrir Wister y después una vez por día le pregunta a GitHub cuál es la última versión (sin mandar ningún dato tuyo). Si hay una nueva aparece un cartel en Inicio con "Actualizar ahora" y "Ahora no". Se apaga en Configuración → Acerca de y también se puede elegir en el asistente de primer uso.
 
@@ -102,7 +108,8 @@ Primera versión pública.
 - CLI `wister` para probar y medir modelos (`devices`, `models`, `download`, `dictate`, `transcribe`, `bench`).
 - Instalador NSIS por usuario, sin permisos de administrador.
 
-[Sin publicar]: https://github.com/ddepolo/Wister/compare/v0.4.0...HEAD
+[Sin publicar]: https://github.com/ddepolo/Wister/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ddepolo/Wister/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ddepolo/Wister/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ddepolo/Wister/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ddepolo/Wister/releases/tag/v0.2.0
