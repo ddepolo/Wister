@@ -227,8 +227,12 @@ Dos trampas que resuelven `scripts/dev.ps1` y `scripts/build.ps1`:
 ## Publicar una versión
 
 1. Subir la versión en `Cargo.toml` y `package.json`, y pasar lo de "Sin publicar" del `CHANGELOG.md` a su sección.
-2. `.\scripts\release.ps1`: compila el instalador y deja en `publicar\v<versión>\` (dentro del proyecto, ignorada por git) el `.exe`, `latest.json`, `notas.md` y `SHA256SUMS.txt`.
-3. Tag `v<versión>`, push, y `gh release create v<versión> --title "Wister <versión>" --notes-file notas.md` con esos archivos (el script muestra el comando).
+2. `.\scripts\release.ps1`: compila el instalador y deja en `publicar\v<versión>\` (dentro del proyecto, ignorada por git) el `.exe`, `latest.json`, `notas.md` y `SHA256SUMS.txt`. Sirve para probar el instalador antes de publicar.
+3. Tag `v<versión>` y push. El workflow `release.yml` corre el mismo `release.ps1` en GitHub Actions y deja un **borrador** de release con esos archivos (pre-release si la versión tiene sufijo); se revisa y se publica desde GitHub. Si el tag no coincide con la versión de `Cargo.toml`, falla.
+
+El workflow necesita el secret `TAURI_SIGNING_PRIVATE_KEY` con el contenido de la clave de las actualizaciones. También se puede correr a mano (Actions → Release → Run workflow): compila y sube los archivos como artefacto, sin crear nada. Hasta la 0.5.0 se publicaba con `gh release create` desde la PC, con lo que compilaba `release.ps1`.
+
+**Firma con SignPath (pendiente)**: la firma de Authenticode tiene que ir **antes** de la del actualizador, porque la de minisign cubre los bytes exactos del `.exe` y firmarlo después la invalidaría. Hay que firmar `wister-app.exe` antes de que NSIS lo empaquete, y el instalador antes de generar su `.sig`. Tauri tiene `bundle.windows.signCommand` para eso; falta ver cómo combinarlo con SignPath cuando aprueben la postulación.
 
 **Betas**: versión con sufijo (`0.5.0-beta.1`) y `release.ps1 -Beta`, que toma las notas de "Sin publicar" y muestra el comando con `--prerelease`. GitHub no cuenta una pre-release como "latest", así que el actualizador no se la ofrece a nadie: se instala a mano. Quien la instala recibe después la versión final, que es mayor (`0.5.0` > `0.5.0-beta.1`). El script no deja publicar una versión con sufijo sin `-Beta` ni al revés.
 

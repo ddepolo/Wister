@@ -63,6 +63,7 @@ scripts/                   dev.ps1, build.ps1, logo.py
 docs/arquitectura.md       diseño, módulos y decisiones
 docs/fase-0.md             compilación, CLI y mediciones de modelos
 .github/workflows/ci.yml   Linux: fmt, clippy -D warnings, tests · Windows: tests, build de la CLI
+.github/workflows/release.yml  instalador con release.ps1: borrador de release al pushear un tag v*, o artefacto si se corre a mano
 ```
 
 ## Comandos

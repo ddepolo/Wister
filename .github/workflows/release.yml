@@ -1,0 +1,70 @@
+# Compila el instalador con los mismos scripts que se usan a mano (release.ps1 → build.ps1).
+#
+# - Al pushear un tag v*: deja un borrador de release con el instalador, latest.json,
+#   SHA256SUMS.txt y las notas del CHANGELOG. Se revisa y se publica a mano; un tag
+#   con sufijo (v0.6.0-beta.1) queda como pre-release.
+# - A mano (Actions → Release → Run workflow): solo compila y sube los archivos como
+#   artefacto, para probar sin crear nada.
+#
+# Necesita el secret TAURI_SIGNING_PRIVATE_KEY con el contenido de la clave de las
+# actualizaciones (la de %USERPROFILE%\.tauri\wister-actualizaciones.key).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # La misma versión que en la PC de desarrollo: los shaders de whisper.cpp se
+      # compilan con el glslc del SDK.
+      - uses: jakoch/install-vulkan-sdk-action@v1.8.1
+        id: vulkan
+        with:
+          vulkan_version: 1.4.357.0
+          cache: true
+      - run: npm ci
+      # Sin caché de Rust a propósito: una release se compila de cero, y whisper.cpp no se
+      # recompila solo si cambian las variables GGML_* (ver CLAUDE.md).
+      - name: Compilar
+        shell: powershell
+        env:
+          VULKAN_SDK: ${{ steps.vulkan.outputs.VULKAN_SDK }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "El tag $env:GITHUB_REF_NAME no coincide con la versión de Cargo.toml ($version)."
+          }
+          if ($version.Contains("-")) { .\scripts\release.ps1 -Beta } else { .\scripts\release.ps1 }
+          # Sin BOM: Out-File -Encoding utf8 de PowerShell 5.1 lo agrega y rompe el nombre.
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`n")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wister-${{ env.VERSION }}
+          path: publicar/v${{ env.VERSION }}/
+      - name: Borrador de release
+        if: github.ref_type == 'tag'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Set-Location "publicar\v$env:VERSION"
+          $pre = @()
+          if ($env:VERSION.Contains("-")) { $pre = @("--prerelease") }
+          gh release create "v$env:VERSION" --draft --title "Wister $env:VERSION" @pre --notes-file notas.md `
+            "Wister_$($env:VERSION)_x64-setup.exe" latest.json SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw "No se pudo crear el borrador de release." }
