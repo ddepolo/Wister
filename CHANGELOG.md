@@ -4,6 +4,10 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 
 ## [Sin publicar]
 
+## [0.6.0] - 2026-12-17
+
+Atajo para traducir al inglés, más modelos de voz y más formas de pegar el texto.
+
 ### Agregado
 
 - **Atajo para traducir al inglés** (Configuración → Dictado → Traducir, sin asignar por defecto): un segundo atajo que dicta y escribe en inglés lo que digas en cualquier idioma, mientras el de siempre escribe en tu idioma. La onda muestra **EN** mientras grabás con él. Los modelos turbo no traducen; Configuración lo avisa.
@@ -15,6 +19,10 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 - Agregar un **espacio al final** del texto pegado, y apretar **`Enter`** después de pegar (para mandar el mensaje en los chats). Las dos opciones vienen apagadas.
 - **Posición de la onda**: abajo o arriba.
 - CLI: `--translate` en `transcribe`.
+
+### Cambiado
+
+- El instalador se compila en GitHub Actions a partir del código publicado, en lugar de en la PC del autor.
 
 ### Corregido
 
@@ -124,7 +132,8 @@ Primera versión pública.
 - CLI `wister` para probar y medir modelos (`devices`, `models`, `download`, `dictate`, `transcribe`, `bench`).
 - Instalador NSIS por usuario, sin permisos de administrador.
 
-[Sin publicar]: https://github.com/ddepolo/Wister/compare/v0.5.0...HEAD
+[Sin publicar]: https://github.com/ddepolo/Wister/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ddepolo/Wister/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ddepolo/Wister/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ddepolo/Wister/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ddepolo/Wister/releases/tag/v0.3.0

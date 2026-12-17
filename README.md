@@ -9,7 +9,7 @@
 
 La transcripción la hace [Whisper](https://github.com/openai/whisper) (vía [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) **en tu PC**: el audio no sale de tu computadora, no hay cuentas ni suscripción, y no hay telemetría. La red se usa solamente para bajar el modelo de voz, cuando lo pedís, y para ver si hay una versión nueva (se puede apagar).
 
-> **Estado: 0.4.0.** Funciona y se usa a diario, pero es una versión temprana: todavía puede cambiar bastante. Ver el [roadmap](#roadmap).
+> **Estado: 0.6.0.** Funciona y se usa a diario, pero es una versión temprana: todavía puede cambiar bastante. Ver el [roadmap](#roadmap).
 
 ## Qué hace
 
@@ -146,7 +146,7 @@ docs/                 arquitectura y mediciones
 ## Roadmap
 
 **Próximo**
-- Instaladores compilados en GitHub y firmados, para que Windows no avise que el editor es desconocido.
+- Instaladores firmados, para que Windows no avise que el editor es desconocido (ya se compilan en GitHub, a partir del código publicado).
 
 **Más adelante**
 - Post-procesado opcional con un modelo de lenguaje local, para sacar muletillas y ajustar el tono.

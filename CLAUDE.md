@@ -42,15 +42,13 @@ Principios que no se negocian:
 
 ## Estado
 
-**Versión 0.5.0**: dictado push-to-talk completo (atajo, grabación, transcripción, pegado), con modo manos libres opcional (un toque empieza, otro termina, `Esc` cancela), VAD, overlay, ventana con barra lateral (Inicio con estadísticas, Historial en SQLite, Diccionario con vocabulario, reemplazos y comandos de voz, Configuración), asistente de primer uso, micrófono, su volumen e idioma (también desde la bandeja), tema claro/oscuro/automático, aviso de versión nueva, copiar el último dictado desde la bandeja, registro de funcionamiento, prueba de rendimiento y exportar diagnóstico, aviso de RAM al elegir un modelo, actualización con un botón y un solo instalador NSIS en GitHub Releases (Vulkan, con la CPU si no hay drivers o si se apaga "Usar la placa de video"). El detalle está en `CHANGELOG.md`.
+**Versión 0.6.0**: dictado push-to-talk completo (atajo, grabación, transcripción, pegado), con modo manos libres opcional (un toque empieza, otro termina, `Esc` cancela), un segundo atajo opcional que traduce al inglés (con su propio modelo si se quiere), modelos propios, liberar el modelo tras un rato sin dictar, varias formas de pegar (`Ctrl+V`, `Shift+Insert`, `Ctrl+Shift+V`, solo copiar, espacio final, `Enter`), VAD, overlay, ventana con barra lateral (Inicio con estadísticas, Historial en SQLite, Diccionario con vocabulario, reemplazos y comandos de voz, Configuración), asistente de primer uso, micrófono, su volumen e idioma (también desde la bandeja), tema claro/oscuro/automático, aviso de versión nueva, copiar el último dictado desde la bandeja, registro de funcionamiento, prueba de rendimiento y exportar diagnóstico, aviso de RAM al elegir un modelo, actualización con un botón y un solo instalador NSIS en GitHub Releases (Vulkan, con la CPU si no hay drivers o si se apaga "Usar la placa de video"). El detalle está en `CHANGELOG.md`.
 
 Cancelar un dictado con `Esc` ya funciona: cualquier otra tecla apretada mientras se graba lo cancela.
 
-Sin publicar (ver `CHANGELOG.md`): atajo para traducir al inglés (con otro modelo opcional), modelos `medium`, `large-v3-q5_0` y propios, liberar el modelo tras un rato sin dictar, métodos de pegado (`Shift+Insert`, `Ctrl+Shift+V`, solo copiar), espacio final, `Enter` después de pegar y onda arriba o abajo.
+Pendiente para la 0.7.0:
 
-Pendiente para la 0.6.0:
-
-1. **Instaladores compilados en GitHub Actions y firmados** con SignPath Foundation (gratis para proyectos libres; firma solo lo compilado en CI). Arrancar la postulación temprano, porque tarda.
+1. **Instaladores firmados** (ya se compilan en GitHub Actions) con SignPath Foundation (gratis para proyectos libres; firma solo lo compilado en CI). Arrancar la postulación temprano, porque tarda.
 
 Más adelante: post-procesado con un LLM local, estilos por app, macOS y Linux.
 

@@ -9,7 +9,7 @@
 
 Transcription runs **on your PC** with [Whisper](https://github.com/openai/whisper) (through [whisper.cpp](https://github.com/ggml-org/whisper.cpp)). Your audio never leaves your computer: no accounts, no subscription, no telemetry. The network is only used to download the speech model when you ask for it, and to check for new versions (which can be turned off).
 
-> **Status: 0.5.0.** It works and is used daily, but it is an early release and may still change significantly.
+> **Status: 0.6.0.** It works and is used daily, but it is an early release and may still change significantly.
 
 ## Features
 
