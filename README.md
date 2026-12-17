@@ -14,7 +14,7 @@ La transcripción la hace [Whisper](https://github.com/openai/whisper) (vía [wh
 ## Qué hace
 
 - **Push-to-talk global**: `Ctrl` + `Shift` izquierdos por defecto, configurable (`Ctrl`, `Shift` o `Alt` de cualquier lado, y teclas F).
-- **Traduce al inglés** con un segundo atajo, opcional: dictás en español (o en cualquier idioma) y se escribe en inglés.
+- **Traduce al inglés** con un segundo atajo, opcional: dictás en español (o en cualquier idioma) y se escribe en inglés. Puede usar un modelo distinto del de dictar.
 - **Pega en cualquier aplicación** y después restaura lo que tenías en el portapapeles, incluso imágenes. El texto dictado no queda en el historial de `Win+V`. También puede pegar con `Shift+Insert` (consolas), apretar `Enter` después (chats) o solo copiar.
 - **Rápido**: con GPU, el texto aparece unos 250 ms después de soltar el atajo.
 - **Funciona con o sin GPU**: aprovecha la placa de video con Vulkan (NVIDIA, AMD o Intel), y si no hay, usa el procesador. Un solo instalador para todas las PCs, y se puede elegir el procesador a mano.

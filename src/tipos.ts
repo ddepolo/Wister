@@ -76,6 +76,8 @@ export type Config = {
   posicion_overlay: "abajo" | "arriba";
   /** Segundo atajo, que dicta traduciendo al inglés (vacío: no hay). */
   atajo_traducir: number[];
+  /** Modelo para el atajo de traducir; `null`: el mismo que para dictar. */
+  modelo_traducir: string | null;
 };
 
 export type MetodoPegado = "ctrl_v" | "shift_insert" | "ctrl_shift_v" | "solo_copiar";

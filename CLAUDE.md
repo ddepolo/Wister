@@ -46,7 +46,7 @@ Principios que no se negocian:
 
 Cancelar un dictado con `Esc` ya funciona: cualquier otra tecla apretada mientras se graba lo cancela.
 
-Sin publicar (ver `CHANGELOG.md`): atajo para traducir al inglés, modelos `medium`, `large-v3-q5_0` y propios, liberar el modelo tras un rato sin dictar, métodos de pegado (`Shift+Insert`, `Ctrl+Shift+V`, solo copiar), espacio final, `Enter` después de pegar y onda arriba o abajo.
+Sin publicar (ver `CHANGELOG.md`): atajo para traducir al inglés (con otro modelo opcional), modelos `medium`, `large-v3-q5_0` y propios, liberar el modelo tras un rato sin dictar, métodos de pegado (`Shift+Insert`, `Ctrl+Shift+V`, solo copiar), espacio final, `Enter` después de pegar y onda arriba o abajo.
 
 Pendiente para la 0.6.0:
 

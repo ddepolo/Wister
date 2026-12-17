@@ -7,6 +7,7 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 ### Agregado
 
 - **Atajo para traducir al inglés** (Configuración → Dictado → Traducir, sin asignar por defecto): un segundo atajo que dicta y escribe en inglés lo que digas en cualquier idioma, mientras el de siempre escribe en tu idioma. La onda muestra **EN** mientras grabás con él. Los modelos turbo no traducen; Configuración lo avisa.
+- **Otro modelo para traducir** (opcional): por ejemplo, `large-v3-turbo-q5_0` para dictar y `large-v3-q5_0` para traducir. Se carga la primera vez que usás el atajo de traducir y después queda en memoria junto con el otro.
 - Modelos **`medium`** y **`large-v3-q5_0`**. `large-v3-q5_0` es el de mejor calidad, y el único grande que traduce.
 - **Modelos propios**: un modelo de Whisper (`.bin` de whisper.cpp) que pongas en la carpeta de modelos aparece en la lista como "Propio". Hay un enlace para abrir la carpeta. Solo se aceptan archivos con la cabecera de un Whisper.
 - **Liberar la memoria** (Configuración → Modelo de voz): sacar el modelo de la memoria después de 5 minutos, 15 minutos o 1 hora sin dictar. Se vuelve a cargar al dictar, lo que tarda unos segundos más. Por defecto queda siempre cargado.

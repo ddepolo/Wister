@@ -53,6 +53,23 @@
 
   const recomendado = $derived(modelos.find((m) => m.recomendado)?.nombre ?? "");
   const modeloElegido = $derived(config.modelo ?? recomendado);
+  // Los turbo no traducen: no se ofrecen para el atajo de traducir.
+  const traduce = (nombre: string) => !nombre.startsWith("large-v3-turbo");
+  const paraTraducir = $derived(
+    modelos.filter((m) => m.descargado && traduce(m.nombre) && m.nombre !== modeloElegido),
+  );
+  // Se prende la casilla aunque todavía no haya un modelo para elegir.
+  let quiereOtroModelo = $state(false);
+  const otroModelo = $derived(quiereOtroModelo || config.modelo_traducir !== null);
+  const modeloTraduccion = $derived(config.modelo_traducir ?? modeloElegido);
+
+  function usarOtroModelo(si: boolean) {
+    quiereOtroModelo = si;
+    if (!si) return aplicar({ modelo_traducir: null });
+    // El de mejor calidad: el catálogo va de menor a mayor.
+    const mejor = paraTraducir.filter((m) => !m.propio).at(-1) ?? paraTraducir[0];
+    if (mejor) aplicar({ modelo_traducir: mejor.nombre });
+  }
   const microfonoPredeterminado = $derived(microfonos.find((m) => m.predeterminado)?.nombre);
 
   onMount(() => {
@@ -436,11 +453,48 @@
     Un segundo atajo, opcional, que dicta y escribe en inglés lo que digas en cualquier idioma
     (por ejemplo <kbd>Ctrl</kbd> + <kbd>Alt</kbd> izquierdos).
   </p>
-  {#if config.atajo_traducir.length && modeloElegido.startsWith("large-v3-turbo")}
-    <p class="nota aviso-ram sangria">
-      Los modelos turbo no traducen: escriben en el idioma en que hablás. Para traducir usá
-      <code>large-v3-q5_0</code>, <code>medium</code> o <code>small</code>.
-    </p>
+  {#if config.atajo_traducir.length}
+    <label class="casilla sangria">
+      <input
+        type="checkbox"
+        checked={otroModelo}
+        onchange={(e) => usarOtroModelo(e.currentTarget.checked)}
+      />
+      Usar otro modelo para traducir
+    </label>
+    {#if otroModelo}
+      {#if paraTraducir.length || config.modelo_traducir}
+        <div class="fila bajo-traducir">
+          <select
+            aria-label="Modelo para traducir"
+            value={config.modelo_traducir ?? ""}
+            onchange={(e) => aplicar({ modelo_traducir: e.currentTarget.value })}
+          >
+            {#if config.modelo_traducir && !paraTraducir.some((m) => m.nombre === config.modelo_traducir)}
+              <option value={config.modelo_traducir}>{config.modelo_traducir}</option>
+            {/if}
+            {#each paraTraducir as m}
+              <option value={m.nombre}>{m.nombre} ({m.mb} MB)</option>
+            {/each}
+          </select>
+        </div>
+        <p class="nota muted sangria">
+          Se carga la primera vez que usás el atajo de traducir (ese dictado tarda unos
+          segundos más) y después queda en memoria junto con el de dictar.
+        </p>
+      {:else}
+        <p class="nota aviso-ram sangria">
+          Descargá arriba un modelo que traduzca (<code>large-v3-q5_0</code>,
+          <code>medium</code> o <code>small</code>) para elegirlo acá.
+        </p>
+      {/if}
+    {/if}
+    {#if !traduce(modeloTraduccion)}
+      <p class="nota aviso-ram sangria">
+        Los modelos turbo no traducen: escriben en el idioma en que hablás. Elegí otro modelo
+        para traducir (<code>large-v3-q5_0</code>, <code>medium</code> o <code>small</code>).
+      </p>
+    {/if}
   {/if}
 
   <label class="casilla">
@@ -745,6 +799,12 @@
   }
   p.sangria {
     margin: -4px 0 10px 90px;
+  }
+  .casilla.sangria {
+    margin-left: 90px;
+  }
+  .fila.bajo-traducir {
+    padding-left: 90px;
   }
   .fila select {
     flex: 1;

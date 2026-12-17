@@ -221,6 +221,9 @@ struct Dictado {
     /// Silero VAD; si no se pudo cargar, queda solo el filtro por energía.
     vad: Option<Vad>,
     modelo: Option<Modelo>,
+    /// Modelo aparte para el atajo de traducir (`modelo_traducir`). Se carga la primera
+    /// vez que se usa ese atajo y queda cargado.
+    traductor: Option<Modelo>,
     /// Estado al que se vuelve después de cada dictado (`Listo`, o el error de carga).
     reposo: Estado,
     grabacion: Option<Grabacion>,
@@ -250,6 +253,7 @@ impl Dictado {
             config,
             vad,
             modelo: None,
+            traductor: None,
             reposo: Estado::Iniciando,
             grabacion: None,
             confirmar_en: None,
@@ -272,6 +276,15 @@ impl Dictado {
                 self.config = config;
                 if !self.liberado {
                     self.cargar_modelo();
+                }
+                // Si cambió el modelo para traducir, se suelta el anterior; el nuevo se
+                // carga al usarlo.
+                if self
+                    .traductor
+                    .as_ref()
+                    .is_some_and(|t| Some(&t.nombre) != self.nombre_traductor().as_ref())
+                {
+                    self.traductor = None;
                 }
             }
             Mensaje::ModeloDescargado => {
@@ -371,6 +384,7 @@ impl Dictado {
         #[cfg(windows)]
         crate::hotkey::pausar(true);
         self.modelo = None;
+        self.traductor = None;
         let app = self.app.clone();
         let mediciones = rendimiento::medir(&voz, grabacion.frase, grabacion.idioma, |e| {
             emitir_rendimiento(&app, e)
@@ -402,6 +416,51 @@ impl Dictado {
             .unwrap_or_else(|| modelo_por_defecto(self.config.usar_gpu).to_owned())
     }
 
+    /// El modelo aparte para traducir, si hay uno distinto del de dictar.
+    fn nombre_traductor(&self) -> Option<String> {
+        self.config
+            .modelo_traducir
+            .clone()
+            .filter(|t| *t != self.nombre_modelo())
+    }
+
+    /// Carga el modelo para traducir si hace falta y no está. Si falla, se traduce con
+    /// el de dictar.
+    fn cargar_traductor(&mut self) {
+        let Some(nombre) = self.nombre_traductor() else {
+            self.traductor = None;
+            return;
+        };
+        let gpu = usa_gpu(self.config.usar_gpu);
+        if self
+            .traductor
+            .as_ref()
+            .is_some_and(|t| t.nombre == nombre && t.engine.gpu == gpu)
+        {
+            return;
+        }
+        self.traductor = None;
+        match cargar_engine(&nombre, &self.opciones(), gpu) {
+            Ok((engine, calentamiento)) => {
+                self.traductor = Some(Modelo {
+                    nombre,
+                    engine,
+                    calentamiento,
+                });
+                self.ultimo_uso = Some(Instant::now());
+            }
+            Err(e) => log::error!("no se pudo cargar el modelo para traducir: {e:#}"),
+        }
+    }
+
+    /// El modelo con el que se transcribe lo grabado con `cual`.
+    fn modelo_para(&mut self, cual: Cual) -> Option<&mut Modelo> {
+        match cual {
+            Cual::Traducir if self.traductor.is_some() => self.traductor.as_mut(),
+            _ => self.modelo.as_mut(),
+        }
+    }
+
     fn opciones(&self) -> stt::Options {
         stt::Options {
             language: self.config.idioma.clone(),
@@ -414,7 +473,7 @@ impl Dictado {
     fn liberar_en(&self) -> Option<Instant> {
         let minutos = self.config.liberar_modelo_min;
         if minutos == 0
-            || self.modelo.is_none()
+            || (self.modelo.is_none() && self.traductor.is_none())
             || self.grabacion.is_some()
             || self.rendimiento.is_some()
         {
@@ -424,7 +483,10 @@ impl Dictado {
     }
 
     fn liberar_modelo(&mut self) {
-        if let Some(m) = self.modelo.take() {
+        for m in [self.modelo.take(), self.traductor.take()]
+            .into_iter()
+            .flatten()
+        {
             log::info!(
                 "modelo {} liberado tras {} min sin dictar",
                 m.nombre,
@@ -601,7 +663,16 @@ impl Dictado {
         if self.config.sonidos {
             sonidos::reproducir(Sonido::Inicio);
         }
-        self.despertar_gpu();
+        // Con la onda ya a la vista: el nivel del micrófono no pasa por este hilo, así
+        // que sigue moviéndose mientras se carga.
+        if traducir {
+            self.cargar_traductor();
+        }
+        self.despertar_gpu(if traducir {
+            Cual::Traducir
+        } else {
+            Cual::Dictar
+        });
     }
 
     /// Si la GPU estuvo quieta, le da un trabajo corto mientras el usuario habla, para
@@ -609,7 +680,7 @@ impl Dictado {
     /// tardaba 2 a 3 veces más (60 → 180–270 ms), y despertándola, lo mismo que en uso.
     /// Se hace acá y no al apretar el atajo: a los 300 ms ya se sabe que no es un atajo
     /// común. Solo si es barato: en una GPU lenta el trabajo mismo demoraría el dictado.
-    fn despertar_gpu(&mut self) {
+    fn despertar_gpu(&mut self, cual: Cual) {
         const QUIETA: Duration = Duration::from_secs(5);
         const BARATO: Duration = Duration::from_millis(300);
         if self.ultimo_uso.is_some_and(|u| u.elapsed() < QUIETA) {
@@ -620,8 +691,7 @@ impl Dictado {
             ..self.opciones()
         };
         let Some(modelo) = self
-            .modelo
-            .as_mut()
+            .modelo_para(cual)
             .filter(|m| m.engine.gpu && m.calentamiento < BARATO)
         else {
             return;
@@ -681,7 +751,11 @@ impl Dictado {
             translate: grabacion.cual == Cual::Traducir,
             ..self.opciones()
         };
-        let Some(modelo) = self.modelo.as_mut() else {
+        let modelo = match grabacion.cual {
+            Cual::Traducir if self.traductor.is_some() => self.traductor.as_mut(),
+            _ => self.modelo.as_mut(),
+        };
+        let Some(modelo) = modelo else {
             bail!("no hay un modelo cargado: elegí o descargá uno en Configuración");
         };
         publicar(&self.app, Estado::Transcribiendo);

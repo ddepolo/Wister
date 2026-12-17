@@ -58,6 +58,8 @@ pub struct Config {
     pub posicion_overlay: PosicionOverlay,
     /// Segundo atajo, que dicta traduciendo al inglés (vacío: no hay).
     pub atajo_traducir: Vec<u32>,
+    /// Modelo para el atajo de traducir. `None`: el mismo que para dictar.
+    pub modelo_traducir: Option<String>,
 }
 
 /// Con qué teclas se pega el texto.
@@ -116,6 +118,7 @@ impl Default for Config {
             enviar_enter: false,
             posicion_overlay: PosicionOverlay::Abajo,
             atajo_traducir: Vec::new(),
+            modelo_traducir: None,
         }
     }
 }
@@ -124,14 +127,18 @@ impl Config {
     /// Descarta un modelo que ya no está en el catálogo (por ejemplo `tiny`, que se sacó)
     /// o un modelo propio que se borró: en ese caso se usa el recomendado.
     fn validar(mut self) -> Self {
-        if self.modelo.as_deref().is_some_and(|m| {
+        let invalido = |m: &str| {
             if models::is_custom(m) {
                 models::path_of(m).is_err()
             } else {
                 models::find(m).is_err()
             }
-        }) {
+        };
+        if self.modelo.as_deref().is_some_and(invalido) {
             self.modelo = None;
+        }
+        if self.modelo_traducir.as_deref().is_some_and(invalido) {
+            self.modelo_traducir = None;
         }
         if !hotkey::atajo_valido(&self.atajo) {
             self.atajo = hotkey::ATAJO_POR_DEFECTO.to_vec();
@@ -501,6 +508,7 @@ mod tests {
         assert!(!c.enviar_enter);
         assert_eq!(c.posicion_overlay, PosicionOverlay::Abajo);
         assert!(c.atajo_traducir.is_empty());
+        assert_eq!(c.modelo_traducir, None);
     }
 
     #[test]
@@ -533,6 +541,11 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(c.validar().modelo.as_deref(), Some("small"));
+        let c = Config {
+            modelo_traducir: Some("tiny".into()),
+            ..Config::default()
+        };
+        assert_eq!(c.validar().modelo_traducir, None);
     }
 
     #[test]
@@ -562,6 +575,7 @@ mod tests {
             enviar_enter: true,
             posicion_overlay: PosicionOverlay::Arriba,
             atajo_traducir: vec![0xA2, 0xA4],
+            modelo_traducir: Some("large-v3-q5_0".into()),
         };
         let texto = serde_json::to_string(&c).unwrap();
         assert_eq!(serde_json::from_str::<Config>(&texto).unwrap(), c);
