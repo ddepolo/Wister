@@ -17,7 +17,7 @@ use wister_core::{models, stt};
 use crate::config::{Config, ConfigActual};
 use crate::diccionario;
 use crate::historial;
-use crate::hotkey::{Evento, Motivo, DURACION_MINIMA};
+use crate::hotkey::{Cual, Evento, Motivo, DURACION_MINIMA};
 use crate::overlay;
 use crate::pegar::Pegado;
 use crate::rendimiento;
@@ -29,7 +29,7 @@ use crate::sonidos::{self, Sonido};
 pub enum Mensaje {
     // Fuera de Windows todavía no hay atajo global.
     #[cfg_attr(not(windows), allow(dead_code))]
-    Atajo(Evento),
+    Atajo(Cual, Evento),
     Config(Config),
     /// Terminó una descarga: si no había modelo cargado, se reintenta.
     ModeloDescargado,
@@ -68,7 +68,10 @@ pub enum Estado {
         modelo: String,
         gpu: bool,
     },
-    Grabando,
+    Grabando {
+        /// Con el atajo de traducir: el texto sale en inglés.
+        traducir: bool,
+    },
     Transcribiendo,
     Error {
         mensaje: String,
@@ -153,20 +156,26 @@ pub fn iniciar(app: AppHandle, mensajes: Receiver<Mensaje>, config: Config) -> R
             // Lo que se apretó mientras cargaba el modelo ya no tiene sentido.
             let pendientes: Vec<_> = mensajes.try_iter().collect();
             for m in pendientes {
-                if !matches!(m, Mensaje::Atajo(_)) {
+                if !matches!(m, Mensaje::Atajo(..)) {
                     dictado.recibir(m);
                 }
             }
             loop {
                 // Mientras hay una grabación sin confirmar, se espera con plazo: si vence
-                // sin que se suelte el atajo ni se toque otra tecla, se confirma.
-                let mensaje = match dictado.confirmar_en {
+                // sin que se suelte el atajo ni se toque otra tecla, se confirma. Si no, el
+                // plazo es el de liberar el modelo, si está activado.
+                let plazo = dictado.confirmar_en.or_else(|| dictado.liberar_en());
+                let mensaje = match plazo {
                     Some(plazo) => {
                         match mensajes.recv_timeout(plazo.saturating_duration_since(Instant::now()))
                         {
                             Ok(m) => m,
                             Err(RecvTimeoutError::Timeout) => {
-                                dictado.confirmar();
+                                if dictado.confirmar_en.is_some() {
+                                    dictado.confirmar();
+                                } else {
+                                    dictado.liberar_modelo();
+                                }
                                 continue;
                             }
                             Err(RecvTimeoutError::Disconnected) => return,
@@ -189,6 +198,8 @@ struct Grabacion {
     microfono_ms: u64,
     /// Si ya se mostró (overlay, sonido). Ver `Dictado::confirmar`.
     confirmada: bool,
+    /// Qué atajo la empezó: los eventos del otro no la tocan.
+    cual: Cual,
 }
 
 struct GrabacionRendimiento {
@@ -223,6 +234,8 @@ struct Dictado {
     ultimo_microfono: String,
     /// Cuándo se usó Whisper por última vez (ver `despertar_gpu`).
     ultimo_uso: Option<Instant>,
+    /// Se sacó el modelo de la memoria por no usarlo: se vuelve a cargar al dictar.
+    liberado: bool,
     #[cfg(windows)]
     pegador: crate::pegar::Pegador,
 }
@@ -244,6 +257,7 @@ impl Dictado {
             rendimiento: None,
             ultimo_microfono: String::new(),
             ultimo_uso: None,
+            liberado: false,
             #[cfg(windows)]
             pegador: crate::pegar::Pegador::iniciar()?,
         })
@@ -251,15 +265,17 @@ impl Dictado {
 
     fn recibir(&mut self, mensaje: Mensaje) {
         match mensaje {
-            Mensaje::Atajo(evento) => self.atender(evento),
+            Mensaje::Atajo(cual, evento) => self.atender(cual, evento),
             Mensaje::Config(config) => {
                 // El idioma, el micrófono y el vocabulario se leen en cada dictado; el
-                // modelo solo se recarga si cambió.
+                // modelo solo se recarga si cambió, y si estaba liberado, al dictar.
                 self.config = config;
-                self.cargar_modelo();
+                if !self.liberado {
+                    self.cargar_modelo();
+                }
             }
             Mensaje::ModeloDescargado => {
-                if self.modelo.is_none() {
+                if self.modelo.is_none() && !self.liberado {
                     self.cargar_modelo();
                 }
             }
@@ -317,7 +333,9 @@ impl Dictado {
             return;
         };
         match self.copiar(&texto) {
-            Pegado::Hecho => overlay::avisar(&self.app, "Copiado al portapapeles"),
+            Pegado::Hecho | Pegado::Copiado => {
+                overlay::avisar(&self.app, "Copiado al portapapeles")
+            }
             otro => log::warn!("no se pudo copiar el último dictado: {otro:?}"),
         }
     }
@@ -392,8 +410,33 @@ impl Dictado {
         }
     }
 
+    /// Cuándo liberar el modelo, si está activado y no se está usando.
+    fn liberar_en(&self) -> Option<Instant> {
+        let minutos = self.config.liberar_modelo_min;
+        if minutos == 0
+            || self.modelo.is_none()
+            || self.grabacion.is_some()
+            || self.rendimiento.is_some()
+        {
+            return None;
+        }
+        Some(self.ultimo_uso? + Duration::from_secs(u64::from(minutos) * 60))
+    }
+
+    fn liberar_modelo(&mut self) {
+        if let Some(m) = self.modelo.take() {
+            log::info!(
+                "modelo {} liberado tras {} min sin dictar",
+                m.nombre,
+                self.config.liberar_modelo_min
+            );
+            self.liberado = true;
+        }
+    }
+
     /// Carga el modelo de la configuración, salvo que ya esté cargado así.
     fn cargar_modelo(&mut self) {
+        self.liberado = false;
         let nombre = self.nombre_modelo();
         let gpu = usa_gpu(self.config.usar_gpu);
         if self
@@ -425,6 +468,8 @@ impl Dictado {
                     engine,
                     calentamiento,
                 });
+                // Cuenta como uso: el plazo para liberarlo corre desde ahora.
+                self.ultimo_uso = Some(Instant::now());
             }
             Err(e) => {
                 log::error!("{e:#}");
@@ -436,13 +481,17 @@ impl Dictado {
         publicar(&self.app, self.reposo.clone());
     }
 
-    fn atender(&mut self, evento: Evento) {
+    fn atender(&mut self, cual: Cual, evento: Evento) {
+        // Mientras se graba con un atajo, lo que haga el otro no cuenta.
+        if self.grabacion.as_ref().is_some_and(|g| g.cual != cual) {
+            return;
+        }
         if !matches!(evento, Evento::Inicio) {
             self.confirmar_en = None;
         }
         let resultado = match evento {
             Evento::Inicio => {
-                self.grabar();
+                self.grabar(cual);
                 return;
             }
             // Fue un toque y no un atajo común: se muestra ya, sin esperar el plazo.
@@ -473,6 +522,15 @@ impl Dictado {
                 anotar(&r);
                 let _ = self.app.emit("resultado", &r);
                 publicar(&self.app, self.reposo.clone());
+                if let Resultado::Texto {
+                    pegado: Pegado::Copiado,
+                    ..
+                } = &r
+                {
+                    if self.config.mostrar_overlay {
+                        overlay::avisar(&self.app, "Copiado al portapapeles");
+                    }
+                }
                 // Después de ocultar el overlay: guardar puede tardar (la primera vez abre la base).
                 if let Resultado::Texto {
                     texto,
@@ -496,7 +554,7 @@ impl Dictado {
         }
     }
 
-    fn grabar(&mut self) {
+    fn grabar(&mut self, cual: Cual) {
         if self.grabacion.is_some() {
             return;
         }
@@ -520,6 +578,7 @@ impl Dictado {
             recording,
             microfono_ms: inicio.elapsed().as_millis() as u64,
             confirmada: false,
+            cual,
         });
         // Se graba desde ya para no perder el principio, pero el overlay y el sonido
         // esperan: si en ese lapso se toca otra tecla es un atajo común (Ctrl+Shift+T)
@@ -533,7 +592,12 @@ impl Dictado {
             return;
         };
         g.confirmada = true;
-        publicar(&self.app, Estado::Grabando);
+        let traducir = g.cual == Cual::Traducir;
+        // Se graba igual mientras se carga: el micrófono junta audio en su propio hilo.
+        if self.liberado {
+            self.cargar_modelo();
+        }
+        publicar(&self.app, Estado::Grabando { traducir });
         if self.config.sonidos {
             sonidos::reproducir(Sonido::Inicio);
         }
@@ -613,7 +677,10 @@ impl Dictado {
                 motivo: Descarte::SinVoz,
             }));
         }
-        let opciones = self.opciones();
+        let opciones = stt::Options {
+            translate: grabacion.cual == Cual::Traducir,
+            ..self.opciones()
+        };
         let Some(modelo) = self.modelo.as_mut() else {
             bail!("no hay un modelo cargado: elegí o descargá uno en Configuración");
         };
@@ -683,7 +750,14 @@ impl Dictado {
 
     #[cfg(windows)]
     fn pegar(&self, texto: &str) -> Pegado {
-        self.pegador.pegar(texto)
+        self.pegador.pegar(
+            texto,
+            crate::pegar::Opciones {
+                metodo: self.config.metodo_pegado,
+                espacio_final: self.config.espacio_final,
+                enviar_enter: self.config.enviar_enter,
+            },
+        )
     }
 
     #[cfg(windows)]
@@ -723,11 +797,7 @@ pub fn cargar_engine(
     opciones: &stt::Options,
     gpu: bool,
 ) -> Result<(stt::Engine, Duration)> {
-    let modelo = models::find(nombre)?;
-    if !modelo.is_downloaded() {
-        bail!("falta el modelo {nombre}: descargalo en Configuración");
-    }
-    let ruta = modelo.path()?;
+    let ruta = models::path_of(nombre)?;
     if gpu {
         crate::gpu::marcar();
     }
@@ -828,7 +898,7 @@ fn publicar(app: &AppHandle, estado: Estado) {
         .and_then(|c| c.0.lock().ok().map(|c| c.mostrar_overlay))
         .unwrap_or(true);
     match estado {
-        Estado::Grabando if con_overlay => overlay::mostrar(app),
+        Estado::Grabando { .. } if con_overlay => overlay::mostrar(app),
         Estado::Transcribiendo => {}
         _ => overlay::ocultar(app),
     }

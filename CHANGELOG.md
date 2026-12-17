@@ -4,6 +4,21 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Atajo para traducir al inglés** (Configuración → Dictado → Traducir, sin asignar por defecto): un segundo atajo que dicta y escribe en inglés lo que digas en cualquier idioma, mientras el de siempre escribe en tu idioma. La onda muestra **EN** mientras grabás con él. Los modelos turbo no traducen; Configuración lo avisa.
+- Modelos **`medium`** y **`large-v3-q5_0`**. `large-v3-q5_0` es el de mejor calidad, y el único grande que traduce.
+- **Modelos propios**: un modelo de Whisper (`.bin` de whisper.cpp) que pongas en la carpeta de modelos aparece en la lista como "Propio". Hay un enlace para abrir la carpeta. Solo se aceptan archivos con la cabecera de un Whisper.
+- **Liberar la memoria** (Configuración → Modelo de voz): sacar el modelo de la memoria después de 5 minutos, 15 minutos o 1 hora sin dictar. Se vuelve a cargar al dictar, lo que tarda unos segundos más. Por defecto queda siempre cargado.
+- **Al terminar** (Configuración → Dictado): pegar con `Ctrl+V`, con `Shift+Insert` (para consolas y terminales), con `Ctrl+Shift+V`, o solo copiar al portapapeles sin pegar.
+- Agregar un **espacio al final** del texto pegado, y apretar **`Enter`** después de pegar (para mandar el mensaje en los chats). Las dos opciones vienen apagadas.
+- **Posición de la onda**: abajo o arriba.
+- CLI: `--translate` en `transcribe`.
+
+### Corregido
+
+- Con el tema oscuro, las listas desplegables de Configuración (idioma, micrófono, tema) mostraban solo la opción elegida: las demás quedaban en negro sobre negro.
+
 ## [0.5.0] - 2026-12-11
 
 Modo manos libres, idioma desde la bandeja, tema claro u oscuro y aviso de versiones nuevas.

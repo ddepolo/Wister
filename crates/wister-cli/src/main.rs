@@ -106,6 +106,9 @@ struct SttArgs {
     /// Transcribe solo los tramos con voz (Silero VAD), como la app.
     #[arg(long)]
     vad: bool,
+    /// Traduce al inglés (los modelos turbo no traducen).
+    #[arg(long)]
+    translate: bool,
 }
 
 impl SttArgs {
@@ -113,6 +116,7 @@ impl SttArgs {
         Options {
             language: self.lang.clone(),
             initial_prompt: self.prompt.clone(),
+            translate: self.translate,
             threads: self.threads.unwrap_or_else(stt::default_threads),
         }
     }
@@ -176,6 +180,7 @@ fn main() -> Result<()> {
             let opts = Options {
                 language: lang,
                 initial_prompt: None,
+                translate: false,
                 threads: threads.unwrap_or_else(stt::default_threads),
             };
             bench(

@@ -10,6 +10,7 @@
     type Config,
     type Descarga,
     type EstadoGpu,
+    type MetodoPegado,
     type Microfono,
     type Modelo,
     type Tema,
@@ -281,6 +282,7 @@
           />
           <span class="nombre">{m.nombre}</span>
           {#if m.recomendado}<span class="insignia">Recomendado</span>{/if}
+          {#if m.propio}<span class="insignia">Propio</span>{/if}
           <span class="muted derecha">{m.mb} MB</span>
         </label>
         <div class="nota muted">{m.nota}</div>
@@ -296,6 +298,32 @@
       </li>
     {/each}
   </ul>
+  <p class="nota muted">
+    ¿Querés usar otro modelo de Whisper (por ejemplo, uno ajustado para tu idioma)? Poné el
+    archivo <code>.bin</code> en la
+    <button class="enlace" onclick={() => intentar(() => invoke("abrir_carpeta_modelos"))}
+      >carpeta de modelos</button
+    > y volvé a abrir esta sección.
+  </p>
+  <div class="fila">
+    <label for="liberar">Memoria</label>
+    <select
+      id="liberar"
+      value={config.liberar_modelo_min}
+      onchange={(e) => aplicar({ liberar_modelo_min: +e.currentTarget.value })}
+    >
+      <option value={0}>Dejar el modelo cargado (dictar siempre al instante)</option>
+      <option value={5}>Liberar el modelo tras 5 minutos sin dictar</option>
+      <option value={15}>Liberar el modelo tras 15 minutos sin dictar</option>
+      <option value={60}>Liberar el modelo tras 1 hora sin dictar</option>
+    </select>
+  </div>
+  {#if config.liberar_modelo_min > 0}
+    <p class="nota muted">
+      El primer dictado después de liberarlo tarda unos segundos más, porque hay que volver a
+      cargar el modelo.
+    </p>
+  {/if}
   {#if gpu?.compilada}
     {@const sinPlacas = !gpu.bloqueada && gpu.placas.length === 0}
     <label class="casilla">
@@ -396,6 +424,24 @@
     <span class="etiqueta">Atajo</span>
     <CapturaAtajo atajo={config.atajo} oncambiar={(atajo) => aplicar({ atajo })} />
   </div>
+  <div class="fila">
+    <span class="etiqueta">Traducir</span>
+    <CapturaAtajo
+      atajo={config.atajo_traducir}
+      oncambiar={(atajo_traducir) => aplicar({ atajo_traducir })}
+      quitar={() => aplicar({ atajo_traducir: [] })}
+    />
+  </div>
+  <p class="nota muted sangria">
+    Un segundo atajo, opcional, que dicta y escribe en inglés lo que digas en cualquier idioma
+    (por ejemplo <kbd>Ctrl</kbd> + <kbd>Alt</kbd> izquierdos).
+  </p>
+  {#if config.atajo_traducir.length && modeloElegido.startsWith("large-v3-turbo")}
+    <p class="nota aviso-ram sangria">
+      Los modelos turbo no traducen: escriben en el idioma en que hablás. Para traducir usá
+      <code>large-v3-q5_0</code>, <code>medium</code> o <code>small</code>.
+    </p>
+  {/if}
 
   <label class="casilla">
     <input
@@ -414,6 +460,20 @@
     />
     Mostrar la onda mientras grabo
   </label>
+  {#if config.mostrar_overlay}
+    <div class="fila sangria">
+      <label for="posicion">Posición</label>
+      <select
+        id="posicion"
+        value={config.posicion_overlay}
+        onchange={(e) =>
+          aplicar({ posicion_overlay: e.currentTarget.value as "abajo" | "arriba" })}
+      >
+        <option value="abajo">Abajo</option>
+        <option value="arriba">Arriba</option>
+      </select>
+    </div>
+  {/if}
   <label class="casilla">
     <input
       type="checkbox"
@@ -430,6 +490,38 @@
     />
     No poner punto al final (queda más natural en los chats)
   </label>
+
+  <div class="fila">
+    <label for="pegado">Al terminar</label>
+    <select
+      id="pegado"
+      value={config.metodo_pegado}
+      onchange={(e) => aplicar({ metodo_pegado: e.currentTarget.value as MetodoPegado })}
+    >
+      <option value="ctrl_v">Pegar con Ctrl+V</option>
+      <option value="shift_insert">Pegar con Shift+Insert (para consolas y terminales)</option>
+      <option value="ctrl_shift_v">Pegar con Ctrl+Shift+V</option>
+      <option value="solo_copiar">Solo copiar al portapapeles, sin pegar</option>
+    </select>
+  </div>
+  {#if config.metodo_pegado !== "solo_copiar"}
+    <label class="casilla">
+      <input
+        type="checkbox"
+        checked={config.espacio_final}
+        onchange={(e) => aplicar({ espacio_final: e.currentTarget.checked })}
+      />
+      Agregar un espacio al final, para seguir escribiendo
+    </label>
+    <label class="casilla">
+      <input
+        type="checkbox"
+        checked={config.enviar_enter}
+        onchange={(e) => aplicar({ enviar_enter: e.currentTarget.checked })}
+      />
+      Apretar <kbd>Enter</kbd> después de pegar (manda el mensaje en los chats)
+    </label>
+  {/if}
   <label class="casilla">
     <input
       type="checkbox"
@@ -647,6 +739,12 @@
   .fila .etiqueta {
     width: 80px;
     flex: none;
+  }
+  .fila.sangria {
+    padding-left: 24px;
+  }
+  p.sangria {
+    margin: -4px 0 10px 90px;
   }
   .fila select {
     flex: 1;

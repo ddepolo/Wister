@@ -9,6 +9,8 @@
 //!
 //! Con manos libres, un toque corto (que si no se descartaría) deja grabando sin
 //! tener que mantener nada: el próximo toque termina y `Esc` cancela.
+//!
+//! Puede haber un segundo atajo, opcional, que dicta traduciendo al inglés (`Atajos`).
 
 // Fuera de Windows todavía no hay nada que alimente al detector (Fase 3).
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -186,6 +188,72 @@ impl Detector {
     }
 }
 
+/// Cuál de los dos atajos generó un evento.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cual {
+    Dictar,
+    /// Dictar traduciendo al inglés.
+    Traducir,
+}
+
+/// Los dos atajos. Cada tecla va a los dos detectores: si comparten teclas (por ejemplo
+/// `Ctrl+Shift` y `Ctrl+Shift+Alt`), al completar el más largo el más corto ve una tecla
+/// de más y se cancela, así que gana el que se completó.
+#[derive(Debug)]
+pub struct Atajos {
+    dictar: Detector,
+    /// `None` si no hay atajo para traducir.
+    traducir: Option<Detector>,
+}
+
+impl Atajos {
+    pub fn new(dictar: &[u32], traducir: &[u32], manos_libres: bool) -> Self {
+        Self {
+            dictar: Detector::new(dictar, manos_libres),
+            traducir: (!traducir.is_empty()).then(|| Detector::new(traducir, manos_libres)),
+        }
+    }
+
+    fn reiniciados(&self) -> Self {
+        Self {
+            dictar: self.dictar.reiniciado(),
+            traducir: self.traducir.as_ref().map(Detector::reiniciado),
+        }
+    }
+
+    /// Si la configuración es la misma (para no cortar un dictado con manos libres).
+    fn iguales(&self, dictar: &[u32], traducir: &[u32], manos_libres: bool) -> bool {
+        self.dictar.teclas == dictar
+            && self.dictar.manos_libres == manos_libres
+            && self.traducir.as_ref().map_or(&[][..], |d| &d.teclas[..]) == traducir
+    }
+
+    /// Los eventos que genera una tecla, en orden: primero el del atajo principal, así un
+    /// `Cancelado` llega antes que el `Inicio` del otro.
+    pub fn tecla(&mut self, codigo: u32, abajo: bool, ahora: Instant) -> Vec<(Cual, Evento)> {
+        let dictar = self
+            .dictar
+            .tecla(codigo, abajo, ahora)
+            .map(|e| (Cual::Dictar, e));
+        let traducir = self
+            .traducir
+            .as_mut()
+            .and_then(|d| d.tecla(codigo, abajo, ahora))
+            .map(|e| (Cual::Traducir, e));
+        dictar.into_iter().chain(traducir).collect()
+    }
+}
+
+/// El atajo para traducir no puede ser igual al principal (nunca se sabría cuál es).
+pub fn atajo_traducir_valido(traducir: &[u32], dictar: &[u32]) -> bool {
+    let ordenado = |t: &[u32]| {
+        let mut v = t.to_vec();
+        v.sort_unstable();
+        v
+    };
+    traducir.is_empty() || (atajo_valido(traducir) && ordenado(traducir) != ordenado(dictar))
+}
+
 #[cfg(windows)]
 pub use windows::{configurar, escuchar, pausar};
 
@@ -207,11 +275,11 @@ mod windows {
         RI_KEY_E0, WM_INPUT,
     };
 
-    use super::{Detector, Evento};
+    use super::{Atajos, Cual, Evento};
 
     struct Atajo {
-        detector: Mutex<Detector>,
-        enviar: Box<dyn Fn(Evento) + Send + Sync>,
+        detector: Mutex<Atajos>,
+        enviar: Box<dyn Fn(Cual, Evento) + Send + Sync>,
     }
 
     static ATAJO: OnceLock<Atajo> = OnceLock::new();
@@ -219,11 +287,11 @@ mod windows {
 
     /// Cambia el atajo sin reiniciar la escucha. Si no cambió nada, no hace nada: así
     /// guardar otra opción no corta un dictado con manos libres.
-    pub fn configurar(teclas: &[u32], manos_libres: bool) {
+    pub fn configurar(teclas: &[u32], traducir: &[u32], manos_libres: bool) {
         if let Some(atajo) = ATAJO.get() {
             if let Ok(mut d) = atajo.detector.lock() {
-                if d.teclas != teclas || d.manos_libres != manos_libres {
-                    *d = Detector::new(teclas, manos_libres);
+                if !d.iguales(teclas, traducir, manos_libres) {
+                    *d = Atajos::new(teclas, traducir, manos_libres);
                 }
             }
         }
@@ -236,7 +304,7 @@ mod windows {
         if !pausado {
             if let Some(atajo) = ATAJO.get() {
                 if let Ok(mut d) = atajo.detector.lock() {
-                    *d = d.reiniciado();
+                    *d = d.reiniciados();
                 }
             }
         }
@@ -252,11 +320,12 @@ mod windows {
     /// al sistema y nadie puede interponerse.
     pub fn escuchar(
         teclas: &[u32],
+        traducir: &[u32],
         manos_libres: bool,
-        enviar: impl Fn(Evento) + Send + Sync + 'static,
+        enviar: impl Fn(Cual, Evento) + Send + Sync + 'static,
     ) -> Result<()> {
         let atajo = Atajo {
-            detector: Mutex::new(Detector::new(teclas, manos_libres)),
+            detector: Mutex::new(Atajos::new(teclas, traducir, manos_libres)),
             enviar: Box::new(enviar),
         };
         if ATAJO.set(atajo).is_err() {
@@ -347,13 +416,13 @@ mod windows {
             return;
         };
         let abajo = teclado.Flags as u32 & RI_KEY_BREAK == 0;
-        let evento = atajo
+        let eventos = atajo
             .detector
             .lock()
-            .ok()
-            .and_then(|mut d| d.tecla(codigo, abajo, Instant::now()));
-        if let Some(evento) = evento {
-            (atajo.enviar)(evento);
+            .map(|mut d| d.tecla(codigo, abajo, Instant::now()))
+            .unwrap_or_default();
+        for (cual, evento) in eventos {
+            (atajo.enviar)(cual, evento);
         }
     }
 
@@ -561,6 +630,84 @@ mod tests {
         );
         p.tecla(vk::ESCAPE, false, 1050);
         assert_eq!(p.tocar(2000), [Evento::Inicio, Evento::ManosLibres]);
+    }
+
+    const LALT: u32 = 0xA4;
+
+    fn atajos(traducir: &[u32]) -> (Atajos, Instant) {
+        (
+            Atajos::new(&ATAJO_POR_DEFECTO, traducir, false),
+            Instant::now(),
+        )
+    }
+
+    #[test]
+    fn cada_atajo_dicta_en_su_modo() {
+        let (mut a, t0) = atajos(&[vk::LCONTROL, LALT]);
+        let en = |ms| t0 + Duration::from_millis(ms);
+        assert!(a.tecla(vk::LCONTROL, true, en(0)).is_empty());
+        assert_eq!(
+            a.tecla(LALT, true, en(10)),
+            [(Cual::Traducir, Evento::Inicio)]
+        );
+        assert_eq!(
+            a.tecla(LALT, false, en(1010)),
+            [(Cual::Traducir, Evento::Fin { ms: 1000 })]
+        );
+        // Con Ctrl todavía apretado, Shift dicta sin traducir.
+        assert_eq!(
+            a.tecla(vk::LSHIFT, true, en(1100)),
+            [(Cual::Dictar, Evento::Inicio)]
+        );
+    }
+
+    #[test]
+    fn con_teclas_compartidas_gana_el_atajo_que_se_completa() {
+        let (mut a, t0) = atajos(&[vk::LCONTROL, vk::LSHIFT, LALT]);
+        let en = |ms| t0 + Duration::from_millis(ms);
+        a.tecla(vk::LCONTROL, true, en(0));
+        assert_eq!(
+            a.tecla(vk::LSHIFT, true, en(10)),
+            [(Cual::Dictar, Evento::Inicio)]
+        );
+        // El Alt es una tecla de más para el principal: se cancela y empieza el de traducir.
+        assert_eq!(
+            a.tecla(LALT, true, en(60)),
+            [
+                (
+                    Cual::Dictar,
+                    Evento::Cancelado {
+                        motivo: Motivo::OtraTecla
+                    }
+                ),
+                (Cual::Traducir, Evento::Inicio)
+            ]
+        );
+        assert_eq!(
+            a.tecla(LALT, false, en(2060)),
+            [(Cual::Traducir, Evento::Fin { ms: 2000 })]
+        );
+    }
+
+    #[test]
+    fn sin_atajo_para_traducir_solo_dicta() {
+        let (mut a, t0) = atajos(&[]);
+        a.tecla(vk::LCONTROL, true, t0);
+        assert!(a.tecla(LALT, true, t0).is_empty());
+    }
+
+    #[test]
+    fn el_atajo_para_traducir_no_puede_ser_el_principal() {
+        assert!(atajo_traducir_valido(&[], &ATAJO_POR_DEFECTO));
+        assert!(atajo_traducir_valido(
+            &[vk::LCONTROL, LALT],
+            &ATAJO_POR_DEFECTO
+        ));
+        assert!(!atajo_traducir_valido(
+            &[vk::LSHIFT, vk::LCONTROL],
+            &ATAJO_POR_DEFECTO
+        ));
+        assert!(!atajo_traducir_valido(&[A], &ATAJO_POR_DEFECTO));
     }
 
     #[test]

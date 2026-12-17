@@ -83,8 +83,11 @@ button:disabled {
   opacity: 0.5;
 }
 
+/* La lista desplegable la dibuja WebView2 con los colores del tema: sin esto, en oscuro
+   quedaba texto negro sobre fondo negro. */
 select option {
-  color: #1d1d1f;
+  color: var(--texto);
+  background: var(--superficie);
 }
 
 input[type="search"]:focus,

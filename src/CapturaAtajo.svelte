@@ -3,7 +3,16 @@
   import { onDestroy } from "svelte";
   import { nombreAtajo, nombreTecla, teclaDeCodigo } from "./tipos";
 
-  let { atajo, oncambiar }: { atajo: number[]; oncambiar: (teclas: number[]) => void } = $props();
+  let {
+    atajo,
+    oncambiar,
+    quitar,
+  }: {
+    atajo: number[];
+    oncambiar: (teclas: number[]) => void;
+    /** Si el atajo es opcional: cómo dejarlo sin asignar. */
+    quitar?: () => void;
+  } = $props();
 
   let capturando = $state(false);
   let apretadas = $state<number[]>([]);
@@ -72,8 +81,11 @@
     </span>
     <button onclick={terminar}>Cancelar</button>
   {:else}
-    <span class="actual">{nombreAtajo(atajo)}</span>
-    <button onclick={empezar}>Cambiar</button>
+    <span class="actual" class:vacio={!atajo.length}>
+      {atajo.length ? nombreAtajo(atajo) : "Sin atajo"}
+    </span>
+    <button onclick={empezar}>{atajo.length ? "Cambiar" : "Elegir"}</button>
+    {#if quitar && atajo.length}<button onclick={quitar}>Quitar</button>{/if}
   {/if}
 </div>
 {#if aviso}<p class="aviso">{aviso}</p>{/if}
@@ -92,6 +104,10 @@
     border: 1px solid var(--borde);
     border-radius: 6px;
     font-size: 13px;
+  }
+  .vacio {
+    opacity: 0.6;
+    font-style: italic;
   }
   .captura {
     border-color: var(--acento);

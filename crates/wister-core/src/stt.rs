@@ -18,6 +18,8 @@ pub struct Options {
     pub language: String,
     /// Texto que orienta a Whisper: nombres propios, jerga, estilo de puntuación.
     pub initial_prompt: Option<String>,
+    /// Traducir al inglés lo que se dice en otro idioma.
+    pub translate: bool,
     pub threads: usize,
 }
 
@@ -26,6 +28,7 @@ impl Default for Options {
         Self {
             language: "es".into(),
             initial_prompt: None,
+            translate: false,
             threads: default_threads(),
         }
     }
@@ -192,6 +195,7 @@ impl Engine {
         // Greedy es bastante más rápido que beam search y para dictado alcanza.
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(&opts.language));
+        params.set_translate(opts.translate);
         params.set_n_threads(opts.threads as i32);
         params.set_no_context(true);
         params.set_suppress_nst(true);

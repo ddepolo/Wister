@@ -5,13 +5,16 @@
   const HISTORIA = 14;
 
   let modo = $state<"grabando" | "transcribiendo" | "aviso">("grabando");
+  /** Grabando con el atajo de traducir al inglés. */
+  let traducir = $state(false);
   let aviso = $state("");
   let historia = $state<number[]>(Array(HISTORIA).fill(0));
   const barras = $derived([...historia].reverse().concat(historia));
 
-  listen<{ tipo: string }>("estado", ({ payload }) => {
+  listen<{ tipo: string; traducir?: boolean }>("estado", ({ payload }) => {
     if (payload.tipo === "grabando") {
       modo = "grabando";
+      traducir = payload.traducir ?? false;
       historia = Array(HISTORIA).fill(0);
     } else if (payload.tipo === "transcribiendo") {
       modo = "transcribiendo";
@@ -33,6 +36,7 @@
 
 <div class="pastilla">
   {#if modo === "grabando"}
+    {#if traducir}<span class="idioma" title="Traduciendo al inglés">EN</span>{/if}
     <div class="onda">
       {#each barras as n}
         <!-- En silencio cada barra es un cuadradito del mismo ancho que la barra. -->
@@ -125,5 +129,15 @@
       transform: translateY(-5px);
       opacity: 1;
     }
+  }
+  .idioma {
+    flex: none;
+    margin-right: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font: 600 10px/1.4 system-ui, sans-serif;
+    letter-spacing: 0.5px;
+    color: #0b0b0f;
+    background: linear-gradient(90deg, #22d3ee, #a78bfa);
   }
 </style>

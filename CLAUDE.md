@@ -37,13 +37,16 @@ Principios que no se negocian:
 | Ventana del codificador | **30 s completos** (sin `audio_ctx`) | Achicarla al largo del audio era 2,4–3,2× más rápido en CPU, pero con `turbo` escribía cualquier cosa y en GPU compilaba shaders por tamaño. Descartado |
 | Actualizaciones | Aviso automático (al abrir y cada 24 h), **prendido por defecto** y apagable; instalar lo decide siempre el usuario | Sin aviso, casi nadie se enteraría de las versiones nuevas. Solo se pide `latest.json`. Las betas se publican como pre-release para que el actualizador no las ofrezca |
 | Sampling | Greedy (`best_of: 1`) | Para dictado alcanza y es bastante más rápido que beam search |
-| Modelos | `base`, `small`, `large-v3-turbo-q5_0`, `large-v3-turbo`; **sin `tiny`** | `tiny` transcribe muy mal en español. Recomendado: `turbo-q5_0` con GPU, `small` sin GPU |
+| Modelos | `base`, `small`, `medium`, `large-v3-turbo-q5_0`, `large-v3-turbo`, `large-v3-q5_0`, más `.bin` propios; **sin `tiny`** | `tiny` transcribe muy mal en español. Recomendado: `turbo-q5_0` con GPU, `small` sin GPU. El orden del catálogo es de menor a mayor calidad |
+| Traducir | Segundo atajo opcional con `translate` de Whisper (solo al inglés) | Los turbo no traducen: se entrenaron sin datos de traducción |
 
 ## Estado
 
 **Versión 0.5.0**: dictado push-to-talk completo (atajo, grabación, transcripción, pegado), con modo manos libres opcional (un toque empieza, otro termina, `Esc` cancela), VAD, overlay, ventana con barra lateral (Inicio con estadísticas, Historial en SQLite, Diccionario con vocabulario, reemplazos y comandos de voz, Configuración), asistente de primer uso, micrófono, su volumen e idioma (también desde la bandeja), tema claro/oscuro/automático, aviso de versión nueva, copiar el último dictado desde la bandeja, registro de funcionamiento, prueba de rendimiento y exportar diagnóstico, aviso de RAM al elegir un modelo, actualización con un botón y un solo instalador NSIS en GitHub Releases (Vulkan, con la CPU si no hay drivers o si se apaga "Usar la placa de video"). El detalle está en `CHANGELOG.md`.
 
 Cancelar un dictado con `Esc` ya funciona: cualquier otra tecla apretada mientras se graba lo cancela.
+
+Sin publicar (ver `CHANGELOG.md`): atajo para traducir al inglés, modelos `medium`, `large-v3-q5_0` y propios, liberar el modelo tras un rato sin dictar, métodos de pegado (`Shift+Insert`, `Ctrl+Shift+V`, solo copiar), espacio final, `Enter` después de pegar y onda arriba o abajo.
 
 Pendiente para la 0.6.0:
 
@@ -111,6 +114,7 @@ Trampas que ya costaron tiempo:
 - **rusqlite**: no implementa `ToSql`/`FromSql` para `u64` ni `usize` (sin features extra): se usan `u32`/`i64`. Guardar en el historial va después de ocultar el overlay, y la base va en WAL con `synchronous = NORMAL` para que cada `INSERT` no espere al disco.
 - **reqwest blocking**: tiene 30 s de timeout por defecto; para descargar modelos se desactiva con `.timeout(None)`.
 - **Registro**: se usa `log::info!`/`warn!`/`error!`, no `eprintln!` (en release no hay consola y se pierde). Nunca anotar el texto dictado. Los mensajes de whisper.cpp llegan por `log` (feature `log_backend`); los informativos solo se anotan dentro de `registro::con_detalle_nativo`, filtrados por `nativo_util`.
+- **Modelos propios**: solo cuentan los `.bin` con la cabecera de Whisper (marca `ggml` y vocabulario de ~51.865). En la carpeta de modelos también está `ggml-silero-v6.2.0.bin` (el VAD), y whisper.cpp aborta el proceso si se lo carga como Whisper.
 - Rutas: modelos en `%LOCALAPPDATA%\Wister\data\models` (o `WISTER_MODELS_DIR`), configuración en `%APPDATA%\ar.wister.app\config.json` e historial en `historial.db`, en la misma carpeta. El registro, en `%LOCALAPPDATA%\ar.wister.app\logs\wister.log`. Los comparten la app instalada, la de desarrollo y la CLI.
 
 ## Riesgos conocidos

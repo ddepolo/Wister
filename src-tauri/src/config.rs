@@ -48,6 +48,38 @@ pub struct Config {
     pub tema: Tema,
     /// Ver en GitHub si hay una versión nueva al abrir Wister y una vez por día.
     pub buscar_actualizaciones: bool,
+    /// Minutos sin dictar después de los que se libera el modelo de la memoria (0: nunca).
+    pub liberar_modelo_min: u32,
+    pub metodo_pegado: MetodoPegado,
+    /// Agregar un espacio después del texto pegado.
+    pub espacio_final: bool,
+    /// Apretar `Enter` después de pegar (para mandar el mensaje en un chat).
+    pub enviar_enter: bool,
+    pub posicion_overlay: PosicionOverlay,
+    /// Segundo atajo, que dicta traduciendo al inglés (vacío: no hay).
+    pub atajo_traducir: Vec<u32>,
+}
+
+/// Con qué teclas se pega el texto.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetodoPegado {
+    #[default]
+    CtrlV,
+    /// Anda en las consolas (Windows Terminal, CMD, PowerShell), donde `Ctrl+V` a veces no.
+    ShiftInsert,
+    CtrlShiftV,
+    /// Dejar el texto en el portapapeles, sin pegarlo.
+    SoloCopiar,
+}
+
+/// Dónde aparece la onda mientras se graba.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PosicionOverlay {
+    #[default]
+    Abajo,
+    Arriba,
 }
 
 /// Colores de la ventana. `Automatico` sigue el modo de las apps de Windows.
@@ -78,23 +110,34 @@ impl Default for Config {
             usar_gpu: true,
             tema: Tema::Automatico,
             buscar_actualizaciones: true,
+            liberar_modelo_min: 0,
+            metodo_pegado: MetodoPegado::CtrlV,
+            espacio_final: false,
+            enviar_enter: false,
+            posicion_overlay: PosicionOverlay::Abajo,
+            atajo_traducir: Vec::new(),
         }
     }
 }
 
 impl Config {
-    /// Descarta un modelo que ya no está en el catálogo (por ejemplo `tiny`, que se sacó):
-    /// en ese caso se usa el recomendado.
+    /// Descarta un modelo que ya no está en el catálogo (por ejemplo `tiny`, que se sacó)
+    /// o un modelo propio que se borró: en ese caso se usa el recomendado.
     fn validar(mut self) -> Self {
-        if self
-            .modelo
-            .as_deref()
-            .is_some_and(|m| models::find(m).is_err())
-        {
+        if self.modelo.as_deref().is_some_and(|m| {
+            if models::is_custom(m) {
+                models::path_of(m).is_err()
+            } else {
+                models::find(m).is_err()
+            }
+        }) {
             self.modelo = None;
         }
         if !hotkey::atajo_valido(&self.atajo) {
             self.atajo = hotkey::ATAJO_POR_DEFECTO.to_vec();
+        }
+        if !hotkey::atajo_traducir_valido(&self.atajo_traducir, &self.atajo) {
+            self.atajo_traducir.clear();
         }
         self
     }
@@ -170,10 +213,16 @@ pub fn guardar_config(app: AppHandle, config: Config) -> Result<(), String> {
     if !hotkey::atajo_valido(&config.atajo) {
         return Err("ese atajo no se puede usar: elegí Ctrl, Shift, Alt o teclas F".into());
     }
+    if !hotkey::atajo_traducir_valido(&config.atajo_traducir, &config.atajo) {
+        return Err(
+            "el atajo para traducir tiene que ser distinto del principal y usar Ctrl, Shift, Alt o teclas F"
+                .into(),
+        );
+    }
     guardar(&app, &config).map_err(|e| format!("{e:#}"))?;
     aplicar_tema(&app, config.tema);
     #[cfg(windows)]
-    hotkey::configurar(&config.atajo, config.manos_libres);
+    hotkey::configurar(&config.atajo, &config.atajo_traducir, config.manos_libres);
     // Si Wister todavía está arrancando, el hilo de dictado va a leer el archivo recién guardado.
     if let Some(actual) = app.try_state::<ConfigActual>() {
         if let Ok(mut c) = actual.0.lock() {
@@ -192,11 +241,13 @@ pub fn guardar_config(app: AppHandle, config: Config) -> Result<(), String> {
 
 #[derive(Serialize)]
 pub struct ModeloInfo {
-    nombre: &'static str,
+    nombre: String,
     mb: u32,
     nota: &'static str,
     descargado: bool,
     recomendado: bool,
+    /// Un `.bin` que puso el usuario, fuera del catálogo.
+    propio: bool,
     /// Si no entra cómodo en la RAM de esta PC, por qué.
     aviso_ram: Option<String>,
 }
@@ -206,17 +257,52 @@ pub fn listar_modelos(app: AppHandle) -> Vec<ModeloInfo> {
     let usar_gpu = obtener_config(app).usar_gpu;
     let recomendado = dictado::modelo_por_defecto(usar_gpu);
     let ram_mb = crate::sistema::ram_mb();
-    models::CATALOG
+    let mut lista: Vec<ModeloInfo> = models::CATALOG
         .iter()
         .map(|m| ModeloInfo {
-            nombre: m.name,
+            nombre: m.name.into(),
             mb: m.size_mb,
             nota: m.note,
             descargado: m.is_downloaded(),
             recomendado: m.name == recomendado,
+            propio: false,
             aviso_ram: (!m.fits_in_ram(ram_mb)).then(|| aviso_ram(m.memory_mb, ram_mb)),
         })
-        .collect()
+        .collect();
+    lista.extend(models::custom().into_iter().map(|(nombre, mb)| {
+        // Lo que ocupa cargado se estima como en el catálogo: el archivo y un tanto más.
+        let memoria = mb + mb / 2 + 200;
+        let modelo = models::Model {
+            name: "",
+            size_mb: mb,
+            memory_mb: memoria,
+            sha1: "",
+            note: "",
+        };
+        ModeloInfo {
+            nombre,
+            mb,
+            nota: "modelo propio, de la carpeta de modelos",
+            descargado: true,
+            recomendado: false,
+            propio: true,
+            aviso_ram: (!modelo.fits_in_ram(ram_mb)).then(|| aviso_ram(memoria, ram_mb)),
+        }
+    }));
+    lista
+}
+
+/// Abre la carpeta de modelos en el Explorador, para agregar modelos propios.
+#[tauri::command]
+pub fn abrir_carpeta_modelos() -> Result<(), String> {
+    let dir = models::models_dir().map_err(|e| format!("{e:#}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn aviso_ram(necesita_mb: u32, ram_mb: u64) -> String {
@@ -409,6 +495,12 @@ mod tests {
         assert!(c.usar_gpu);
         assert_eq!(c.tema, Tema::Automatico);
         assert!(c.buscar_actualizaciones);
+        assert_eq!(c.liberar_modelo_min, 0);
+        assert_eq!(c.metodo_pegado, MetodoPegado::CtrlV);
+        assert!(!c.espacio_final);
+        assert!(!c.enviar_enter);
+        assert_eq!(c.posicion_overlay, PosicionOverlay::Abajo);
+        assert!(c.atajo_traducir.is_empty());
     }
 
     #[test]
@@ -418,6 +510,15 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(c.validar().atajo, hotkey::ATAJO_POR_DEFECTO);
+    }
+
+    #[test]
+    fn un_atajo_para_traducir_igual_al_principal_se_saca() {
+        let c = Config {
+            atajo_traducir: hotkey::ATAJO_POR_DEFECTO.to_vec(),
+            ..Config::default()
+        };
+        assert!(c.validar().atajo_traducir.is_empty());
     }
 
     #[test]
@@ -455,6 +556,12 @@ mod tests {
             usar_gpu: false,
             tema: Tema::Oscuro,
             buscar_actualizaciones: false,
+            liberar_modelo_min: 10,
+            metodo_pegado: MetodoPegado::ShiftInsert,
+            espacio_final: true,
+            enviar_enter: true,
+            posicion_overlay: PosicionOverlay::Arriba,
+            atajo_traducir: vec![0xA2, 0xA4],
         };
         let texto = serde_json::to_string(&c).unwrap();
         assert_eq!(serde_json::from_str::<Config>(&texto).unwrap(), c);

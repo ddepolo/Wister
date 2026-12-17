@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 
+use crate::config::{ConfigActual, PosicionOverlay};
 use crate::dictado::{Estado, EstadoActual};
 
 const VENTANA: &str = "overlay";
-/// Separación entre la pastilla y el borde de abajo del área de trabajo (sobre la barra de tareas).
-const MARGEN_INFERIOR: f64 = 24.0;
+/// Separación entre la pastilla y el borde del área de trabajo (sin contar la barra de tareas).
+const MARGEN: f64 = 24.0;
 
 fn ventana(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(VENTANA)
@@ -52,7 +53,7 @@ pub fn avisar(app: &AppHandle, texto: &str) {
         // Si mientras tanto se empezó a dictar, la pastilla ya es la de la grabación.
         let dictando = app.try_state::<EstadoActual>().is_some_and(|e| {
             e.0.lock()
-                .is_ok_and(|e| matches!(*e, Estado::Grabando | Estado::Transcribiendo))
+                .is_ok_and(|e| matches!(*e, Estado::Grabando { .. } | Estado::Transcribiendo))
         });
         if !dictando {
             ocultar(&app);
@@ -72,7 +73,8 @@ pub fn ocultar(app: &AppHandle) {
     let _ = v.hide();
 }
 
-/// Abajo al centro del monitor donde está el mouse, que suele ser donde se está escribiendo.
+/// Al centro, abajo o arriba según la configuración, del monitor donde está el mouse,
+/// que suele ser donde se está escribiendo.
 fn posicionar(app: &AppHandle, v: &WebviewWindow) -> tauri::Result<()> {
     let cursor = app.cursor_position()?;
     let monitor = match app.monitor_from_point(cursor.x, cursor.y)? {
@@ -84,9 +86,17 @@ fn posicionar(app: &AppHandle, v: &WebviewWindow) -> tauri::Result<()> {
     };
     let area = monitor.work_area();
     let tam = v.outer_size()?;
-    let margen = (MARGEN_INFERIOR * monitor.scale_factor()) as i32;
+    let margen = (MARGEN * monitor.scale_factor()) as i32;
     let x = area.position.x + (area.size.width as i32 - tam.width as i32) / 2;
-    let y = area.position.y + area.size.height as i32 - tam.height as i32 - margen;
+    let arriba = app
+        .try_state::<ConfigActual>()
+        .and_then(|c| c.0.lock().ok().map(|c| c.posicion_overlay))
+        == Some(PosicionOverlay::Arriba);
+    let y = if arriba {
+        area.position.y + margen
+    } else {
+        area.position.y + area.size.height as i32 - tam.height as i32 - margen
+    };
     v.set_position(PhysicalPosition::new(x, y))
 }
 

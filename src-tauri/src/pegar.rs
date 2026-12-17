@@ -1,10 +1,20 @@
-//! Pegar el texto en la ventana activa: portapapeles + `Ctrl+V`, y después se
-//! restaura lo que había en el portapapeles.
+//! Pegar el texto en la ventana activa: portapapeles + `Ctrl+V` (u otra combinación),
+//! y después se restaura lo que había en el portapapeles.
 
 // Fuera de Windows todavía no se pega (Fase 3).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use serde::Serialize;
+
+use crate::config::MetodoPegado;
+
+/// Cómo pegar: lo que dice la configuración.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Opciones {
+    pub metodo: MetodoPegado,
+    pub espacio_final: bool,
+    pub enviar_enter: bool,
+}
 
 /// Cómo terminó el pegado. Salvo en `Hecho`, el texto queda en el portapapeles
 /// para que el usuario lo pegue a mano.
@@ -12,6 +22,8 @@ use serde::Serialize;
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Pegado {
     Hecho,
+    /// Se dejó en el portapapeles a propósito ("Solo copiar" en la configuración).
+    Copiado,
     /// La ventana activa corre como administrador y Windows (UIPI) no deja mandarle teclas.
     VentanaElevada,
     /// Seguían apretadas teclas modificadoras: un `Ctrl+V` podría haber sido `Ctrl+Shift+V`.
@@ -25,13 +37,16 @@ pub enum Pegado {
 pub const CONTINUACION: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Si el dictado continúa a otro (misma ventana, hace poco), se separa con un espacio:
-/// si no, "Hola." + "Qué tal" quedaría "Hola.Qué tal".
-pub fn separar(texto: &str, continua: bool) -> String {
+/// si no, "Hola." + "Qué tal" quedaría "Hola.Qué tal". Con `espacio_final` el espacio
+/// va siempre al final, y entonces el anterior ya lo dejó puesto.
+pub fn separar(texto: &str, continua: bool, espacio_final: bool) -> String {
     let empieza_pegado = texto
         .chars()
         .next()
         .is_some_and(|c| c.is_whitespace() || ".,;:!?)]}…".contains(c));
-    if continua && !empieza_pegado {
+    if espacio_final {
+        format!("{texto} ")
+    } else if continua && !empieza_pegado {
         format!(" {texto}")
     } else {
         texto.to_owned()
@@ -64,8 +79,9 @@ mod windows {
         GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-        VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN,
+        VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DispatchMessageW, GetForegroundWindow, GetWindowTextLengthW,
@@ -73,23 +89,26 @@ mod windows {
         MSG, PM_REMOVE,
     };
 
-    use super::{separar, Pegado, CONTINUACION};
+    use super::{separar, MetodoPegado, Opciones, Pegado, CONTINUACION};
 
     /// Último pegado exitoso: a qué ventana y cuándo.
     type Ultimo = Option<(HWND, Instant)>;
 
     const CF_UNICODETEXT: u32 = 13;
-    const VK_V: u16 = 0x56;
+    const VK_V: VIRTUAL_KEY = 0x56;
     /// Cuánto se espera antes de restaurar el portapapeles: la app destino lee el
     /// portapapeles cuando procesa el `Ctrl+V`, no cuando lo recibe.
     const ESPERA_RESTAURAR: Duration = Duration::from_millis(300);
     const ESPERA_TECLAS: Duration = Duration::from_millis(1500);
+    /// Antes del `Enter`: algunas apps (las hechas con Electron, por ejemplo) insertan lo
+    /// pegado un instante después, y el mensaje saldría vacío.
+    const ESPERA_ENTER: Duration = Duration::from_millis(100);
     const BOMBEO: Duration = Duration::from_millis(10);
 
     struct Pedido {
         texto: String,
-        /// Solo dejarlo en el portapapeles, sin `Ctrl+V` ni restaurar lo anterior.
-        solo_copiar: bool,
+        /// `None`: solo dejarlo en el portapapeles, sin `Ctrl+V` ni restaurar lo anterior.
+        pegar: Option<Opciones>,
         respuesta: Sender<Pegado>,
     }
 
@@ -117,20 +136,26 @@ mod windows {
             Ok(Self { pedidos: tx })
         }
 
-        pub fn pegar(&self, texto: &str) -> Pegado {
-            self.pedir(texto, false)
+        pub fn pegar(&self, texto: &str, opciones: Opciones) -> Pegado {
+            if opciones.metodo == MetodoPegado::SoloCopiar {
+                return match self.pedir(texto, None) {
+                    Pegado::Hecho => Pegado::Copiado,
+                    otro => otro,
+                };
+            }
+            self.pedir(texto, Some(opciones))
         }
 
         /// Deja el texto en el portapapeles para que el usuario lo pegue donde quiera.
         pub fn copiar(&self, texto: &str) -> Pegado {
-            self.pedir(texto, true)
+            self.pedir(texto, None)
         }
 
-        fn pedir(&self, texto: &str, solo_copiar: bool) -> Pegado {
+        fn pedir(&self, texto: &str, pegar: Option<Opciones>) -> Pegado {
             let (tx, rx) = mpsc::channel();
             let pedido = Pedido {
                 texto: texto.to_owned(),
-                solo_copiar,
+                pegar,
                 respuesta: tx,
             };
             if self.pedidos.send(pedido).is_err() {
@@ -169,9 +194,9 @@ mod windows {
         let responder = |p: Pegado| {
             let _ = pedido.respuesta.send(p);
         };
-        if pedido.solo_copiar {
+        let Some(opciones) = pedido.pegar else {
             return responder(dejar_en_portapapeles(ventana, &pedido.texto, Pegado::Hecho));
-        }
+        };
 
         if !esperar_teclas_sueltas() {
             responder(dejar_en_portapapeles(
@@ -192,7 +217,7 @@ mod windows {
 
         let destino = unsafe { GetForegroundWindow() };
         let continua = ultimo.is_some_and(|(v, t)| v == destino && t.elapsed() < CONTINUACION);
-        let texto = separar(&pedido.texto, continua);
+        let texto = separar(&pedido.texto, continua, opciones.espacio_final);
 
         let guardado = match guardar(ventana) {
             Ok(g) => g,
@@ -202,8 +227,14 @@ mod windows {
             return responder(error(&format!("{e:#}")));
         }
         let secuencia = unsafe { GetClipboardSequenceNumber() };
-        if let Err(e) = enviar_ctrl_v() {
+        if let Err(e) = enviar_pegar(opciones.metodo) {
             return responder(error(&format!("{e:#}")));
+        }
+        if opciones.enviar_enter {
+            esperar_bombeando(ESPERA_ENTER);
+            if let Err(e) = enviar_teclas(&[], VK_RETURN) {
+                return responder(error(&format!("{e:#}")));
+            }
         }
         responder(Pegado::Hecho);
         *ultimo = Some((destino, Instant::now()));
@@ -347,25 +378,41 @@ mod windows {
         }
     }
 
-    fn enviar_ctrl_v() -> Result<()> {
-        let tecla = |vk: u16, flags: u32| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: vk,
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
+    fn enviar_pegar(metodo: MetodoPegado) -> Result<()> {
+        match metodo {
+            MetodoPegado::ShiftInsert => enviar_teclas(&[VK_SHIFT], VK_INSERT),
+            MetodoPegado::CtrlShiftV => enviar_teclas(&[VK_CONTROL, VK_SHIFT], VK_V),
+            MetodoPegado::CtrlV | MetodoPegado::SoloCopiar => enviar_teclas(&[VK_CONTROL], VK_V),
+        }
+    }
+
+    /// Aprieta los modificadores, la tecla, y los suelta en orden inverso.
+    fn enviar_teclas(modificadores: &[VIRTUAL_KEY], tecla: VIRTUAL_KEY) -> Result<()> {
+        let evento = |vk: VIRTUAL_KEY, soltar: bool| {
+            let mut flags = if soltar { KEYEVENTF_KEYUP } else { 0 };
+            // Insert de las flechas, no el 0 del teclado numérico.
+            if vk == VK_INSERT {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
                 },
-            },
+            }
         };
-        let entradas = [
-            tecla(VK_CONTROL, 0),
-            tecla(VK_V, 0),
-            tecla(VK_V, KEYEVENTF_KEYUP),
-            tecla(VK_CONTROL, KEYEVENTF_KEYUP),
-        ];
+        let entradas: Vec<INPUT> = modificadores
+            .iter()
+            .map(|&m| evento(m, false))
+            .chain([evento(tecla, false), evento(tecla, true)])
+            .chain(modificadores.iter().rev().map(|&m| evento(m, true)))
+            .collect();
         let enviadas = unsafe {
             SendInput(
                 entradas.len() as u32,
@@ -374,7 +421,7 @@ mod windows {
             )
         };
         if enviadas as usize != entradas.len() {
-            bail!("Windows no aceptó el Ctrl+V");
+            bail!("Windows no aceptó las teclas para pegar");
         }
         Ok(())
     }
@@ -504,18 +551,25 @@ mod tests {
 
     #[test]
     fn un_dictado_que_continua_a_otro_lleva_espacio() {
-        assert_eq!(separar("Qué tal", true), " Qué tal");
+        assert_eq!(separar("Qué tal", true, false), " Qué tal");
     }
 
     #[test]
     fn el_primer_dictado_no_lleva_espacio() {
-        assert_eq!(separar("Hola.", false), "Hola.");
+        assert_eq!(separar("Hola.", false, false), "Hola.");
     }
 
     #[test]
     fn la_puntuacion_inicial_no_se_separa() {
-        assert_eq!(separar(", y además", true), ", y además");
-        assert_eq!(separar("?", true), "?");
-        assert_eq!(separar(" ya separado", true), " ya separado");
+        assert_eq!(separar(", y además", true, false), ", y además");
+        assert_eq!(separar("?", true, false), "?");
+        assert_eq!(separar(" ya separado", true, false), " ya separado");
+    }
+
+    #[test]
+    fn con_espacio_final_el_espacio_va_solo_al_final() {
+        assert_eq!(separar("Hola.", false, true), "Hola. ");
+        // El dictado anterior ya dejó su espacio: no se agrega otro adelante.
+        assert_eq!(separar("Qué tal", true, true), "Qué tal ");
     }
 }

@@ -14,7 +14,8 @@ Transcription runs **on your PC** with [Whisper](https://github.com/openai/whisp
 ## Features
 
 - Global push-to-talk hotkey (left `Ctrl` + `Shift` by default; configurable), with an optional hands-free mode: tap to start, tap again to finish, `Esc` to cancel.
-- Pastes into any app and then restores your previous clipboard (images included), without leaving the dictated text in the `Win+V` history.
+- An optional second hotkey that translates what you say into English.
+- Pastes into any app and then restores your previous clipboard (images included), without leaving the dictated text in the `Win+V` history. It can also paste with `Shift+Insert` (terminals), press `Enter` afterwards (chats) or just copy.
 - Fast: with a GPU, text appears about 250 ms after releasing the hotkey.
 - Runs on the GPU through Vulkan (NVIDIA, AMD, Intel) or on the CPU, from a single installer.
 - A small waveform overlay that never steals focus from the app you are typing in.

@@ -101,6 +101,8 @@ El `Detector` es una máquina de estados sin nada de Win32 y con tests: `Reposo 
 
 **Manos libres** (`manos_libres` en la configuración): un toque corto, que si no sería `Cancelado { ToqueCorto }`, pasa a `ManosLibres` y emite el evento del mismo nombre; el hilo de dictado confirma la grabación en el acto, sin esperar el plazo de 300 ms. El próximo momento en que estén todas las teclas del atajo abajo emite `Fin` (al apretar, no al soltar) y espera a que se suelten. En ese estado las demás teclas no cancelan, salvo `Esc`: el usuario tiene las manos libres y puede estar usando el teclado. `hotkey::configurar` solo reinicia el detector si cambiaron las teclas o el modo, para que guardar otra opción no corte un dictado en curso.
 
+**Atajo para traducir** (`atajo_traducir`, vacío si no hay): `Atajos` tiene dos `Detector` y les pasa cada tecla a los dos; cada evento sale con `Cual::Dictar` o `Cual::Traducir`. Si comparten teclas (`Ctrl+Shift` y `Ctrl+Shift+Alt`), al completar el más largo el más corto ve una tecla de más y se cancela; el `Cancelado` sale antes que el `Inicio` del otro, así que gana el que se completó. El hilo de dictado ignora los eventos del otro atajo mientras graba. No puede ser igual al principal (`atajo_traducir_valido`). La traducción es la de Whisper (`set_translate`), que solo va al inglés; los modelos turbo se entrenaron sin datos de traducción y escriben en el idioma original.
+
 ### Audio (`wister-core/src/audio.rs`)
 
 - `cpal` abre el micrófono elegido, o el predeterminado, en su formato nativo (normalmente 48 kHz).
@@ -123,6 +125,7 @@ Si al final el texto es solo una de las frases típicas (`stt::is_hallucination`
 ### Transcripción (`wister-core/src/stt.rs`, `dictado.rs`)
 
 - El modelo se carga una vez al arrancar, o al cambiarlo desde la configuración, y queda en memoria. Al cambiarlo se libera el anterior antes de cargar el nuevo, para no ocupar la memoria de la GPU dos veces.
+- **Liberar el modelo** (`liberar_modelo_min`, 0 por defecto): el hilo de dictado espera mensajes con plazo (`recv_timeout`) hasta `ultimo_uso` + esos minutos y entonces lo suelta. Se vuelve a cargar al confirmarse la siguiente grabación: el micrófono sigue grabando en su hilo mientras tanto y el `Fin` queda en la cola. Un cambio de configuración no lo recarga si estaba liberado.
 - **Calentamiento**: la primera transcripción con Vulkan compila shaders (unos 7 s la primera vez; después el driver los cachea). Al cargar el modelo se transcribe 1 s de silencio para que no lo pague el primer dictado. Se hace dos veces: la segunda mide cuánto cuesta un trabajo corto ya compilado.
 - **Despertar la GPU**: después de ~30 s quieta, una RTX 5070 Ti tardaba 2 a 3 veces más (60 ms → 180–270 ms; medido con `wister bench --pausa 30`). Al confirmarse la grabación (300 ms), si Whisper estuvo 5 s o más sin usarse, se transcribe 1 s de silencio mientras el usuario habla; con eso la medición vuelve a ~55–80 ms (`--despertar`). Solo si el calentamiento medido fue de menos de 300 ms: en una GPU integrada lenta ese trabajo tarda más de un segundo y demoraría un dictado corto.
 - **Ventana de 30 s completa**: Whisper codifica siempre 30 s aunque el dictado dure 3. Se probó achicarla al largo del audio (`audio_ctx`): fue 2,4–3,2 veces más rápido en CPU, pero con `large-v3-turbo` escribió texto sin sentido (hasta en chino) y en la GPU obligó a compilar shaders para cada tamaño. Se descartó.
@@ -146,18 +149,19 @@ Si al final el texto es solo una de las frases típicas (`stt::is_hallucination`
 2. Si la ventana activa corre como administrador, no pegar: por UIPI Windows descarta el `SendInput` sin avisar. El texto queda en el portapapeles y la interfaz lo informa.
 3. Guardar todos los formatos del portapapeles que sean memoria global (texto, imágenes DIB, HTML…). Los objetos GDI y privados se saltean: Windows sintetiza `CF_BITMAP` a partir de `CF_DIB`.
 4. Poner el texto marcado con `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` y `CanUploadToCloudClipboard = 0`, para que no aparezca en `Win+V` ni se sincronice.
-5. `SendInput`: `Ctrl` abajo, `V` abajo, `V` arriba, `Ctrl` arriba.
+5. `SendInput`: `Ctrl` abajo, `V` abajo, `V` arriba, `Ctrl` arriba. Según `metodo_pegado` puede ser `Shift+Insert` (con `KEYEVENTF_EXTENDEDKEY`, para que sea el Insert de las flechas y no el 0 del teclado numérico) o `Ctrl+Shift+V`. Con `enviar_enter`, 100 ms después va un `Enter`: algunas apps (Electron) insertan lo pegado un instante más tarde. "Solo copiar" deja el texto en el portapapeles, no restaura nada y avisa en el overlay.
 6. A los 300 ms, restaurar lo guardado (con las mismas marcas), **solo si** nadie cambió el portapapeles mientras tanto (`GetClipboardSequenceNumber`). La app destino lee el portapapeles cuando procesa el `Ctrl+V`, no cuando lo recibe.
 
 El portapapeles lo maneja un hilo propio con una ventana `HWND_MESSAGE` que procesa mensajes cada 10 ms. Windows le manda mensajes **sincrónicos** al dueño del portapapeles (por ejemplo, `WM_DESTROYCLIPBOARD` cuando otra app lo vacía), y si ese hilo no los atiende, la otra app se cuelga esperando.
 
-Si un dictado va a la misma ventana que el anterior antes de 60 s, se le antepone un espacio (salvo que empiece con puntuación). Saber qué hay antes del cursor requeriría UI Automation.
+Si un dictado va a la misma ventana que el anterior antes de 60 s, se le antepone un espacio (salvo que empiece con puntuación). Con `espacio_final` el espacio va siempre al final y no se antepone. Saber qué hay antes del cursor requeriría UI Automation.
 
 ### Overlay (`overlay.rs`, `Overlay.svelte`)
 
 - Ventana transparente, sin bordes, siempre visible, que deja pasar los clics.
 - **Nunca puede quedarse con el foco**, porque el `Ctrl+V` iría a parar al overlay. Lleva `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` y se muestra y oculta con `ShowWindow` nativo (`SW_SHOWNOACTIVATE` / `SW_HIDE`). El `show()` de Tauri activa la ventana, y como Tauri no se entera de que se mostró por fuera, su `hide()` no hace nada.
-- Se ubica abajo al centro del área de trabajo del monitor donde está el mouse.
+- Se ubica al centro del área de trabajo del monitor donde está el mouse, abajo o arriba según `posicion_overlay`.
+- Con el atajo de traducir, el estado es `Grabando { traducir: true }` y la pastilla muestra "EN".
 
 ### Configuración (`config.rs`)
 
@@ -214,6 +218,7 @@ Si un dictado va a la misma ventana que el anterior antes de 60 s, se le antepon
 - Cada modelo tiene una estimación de la memoria que ocupa cargado (`memory_mb`). Si pasa de un cuarto de la RAM, la UI avisa antes de descargarlo y el recomendado baja al mejor que entre. Para probarlo en una PC con mucha RAM, `WISTER_RAM_MB` simula otra cantidad.
 - Descarga reanudable (`.part` + header `Range`) desde Hugging Face, sin timeout, y verificación del hash al terminar.
 - `tiny` no está: en español transcribe demasiado mal.
+- **Modelos propios**: `models::custom` lista los `.bin` de la carpeta que no son del catálogo; en la configuración se guardan por nombre de archivo (`is_custom`: terminan en `.bin`) y `path_of` no acepta rutas que salgan de la carpeta. Solo cuentan los que tienen la cabecera de Whisper (`is_whisper_file`): la marca `ggml` y un vocabulario de 51.000 a 52.000. En la misma carpeta está el VAD (`ggml-silero-v6.2.0.bin`, también ggml) y whisper.cpp aborta el proceso si se lo carga como Whisper. No se verifican con hash ni entran en la prueba de rendimiento.
 - Junto con las actualizaciones (`actualizar.rs`), es el único código que usa la red.
 
 ## Compilación en Windows

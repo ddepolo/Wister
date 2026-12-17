@@ -4,12 +4,12 @@ export type Estado =
   | { tipo: "iniciando" }
   | { tipo: "cargando_modelo"; modelo: string }
   | { tipo: "listo"; modelo: string; gpu: boolean }
-  | { tipo: "grabando" }
+  | { tipo: "grabando"; traducir: boolean }
   | { tipo: "transcribiendo" }
   | { tipo: "error"; mensaje: string };
 
 export type Pegado =
-  | { tipo: "hecho" | "ventana_elevada" | "teclas_apretadas" }
+  | { tipo: "hecho" | "copiado" | "ventana_elevada" | "teclas_apretadas" }
   | { tipo: "error"; mensaje: string };
 
 /** Evento `resultado` de cada dictado (`dictado::Resultado`). */
@@ -35,6 +35,7 @@ export const DESCARTES = {
 export function noPegado(p: Pegado): string | null {
   switch (p.tipo) {
     case "hecho":
+    case "copiado":
       return null;
     case "ventana_elevada":
       return "No se pudo pegar: la ventana corre como administrador. Quedó en el portapapeles.";
@@ -66,7 +67,18 @@ export type Config = {
   tema: Tema;
   /** Ver en GitHub si hay una versión nueva al abrir Wister y una vez por día. */
   buscar_actualizaciones: boolean;
+  /** Minutos sin dictar después de los que se libera el modelo (0: nunca). */
+  liberar_modelo_min: number;
+  metodo_pegado: MetodoPegado;
+  espacio_final: boolean;
+  /** Apretar Enter después de pegar. */
+  enviar_enter: boolean;
+  posicion_overlay: "abajo" | "arriba";
+  /** Segundo atajo, que dicta traduciendo al inglés (vacío: no hay). */
+  atajo_traducir: number[];
 };
+
+export type MetodoPegado = "ctrl_v" | "shift_insert" | "ctrl_shift_v" | "solo_copiar";
 
 export type Tema = "automatico" | "claro" | "oscuro";
 
@@ -78,6 +90,8 @@ export type Modelo = {
   nota: string;
   descargado: boolean;
   recomendado: boolean;
+  /** Un `.bin` que puso el usuario en la carpeta de modelos. */
+  propio: boolean;
   /** Si no entra cómodo en la RAM de esta PC, por qué. */
   aviso_ram: string | null;
 };

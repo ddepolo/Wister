@@ -44,6 +44,7 @@ fn main() {
             config::obtener_config,
             config::guardar_config,
             config::listar_modelos,
+            config::abrir_carpeta_modelos,
             config::listar_microfonos,
             config::descargar_modelo,
             config::autoarranque,
@@ -142,9 +143,14 @@ fn iniciar_dictado(app: &AppHandle) -> anyhow::Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.manage(dictado::CanalDictado(tx.clone()));
     #[cfg(windows)]
-    hotkey::escuchar(&config.atajo, config.manos_libres, move |evento| {
-        let _ = tx.send(dictado::Mensaje::Atajo(evento));
-    })?;
+    hotkey::escuchar(
+        &config.atajo,
+        &config.atajo_traducir,
+        config.manos_libres,
+        move |cual, evento| {
+            let _ = tx.send(dictado::Mensaje::Atajo(cual, evento));
+        },
+    )?;
     #[cfg(not(windows))]
     drop(tx);
     dictado::iniciar(app.clone(), rx, config)

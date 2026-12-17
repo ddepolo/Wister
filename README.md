@@ -14,7 +14,8 @@ La transcripción la hace [Whisper](https://github.com/openai/whisper) (vía [wh
 ## Qué hace
 
 - **Push-to-talk global**: `Ctrl` + `Shift` izquierdos por defecto, configurable (`Ctrl`, `Shift` o `Alt` de cualquier lado, y teclas F).
-- **Pega en cualquier aplicación** y después restaura lo que tenías en el portapapeles, incluso imágenes. El texto dictado no queda en el historial de `Win+V`.
+- **Traduce al inglés** con un segundo atajo, opcional: dictás en español (o en cualquier idioma) y se escribe en inglés.
+- **Pega en cualquier aplicación** y después restaura lo que tenías en el portapapeles, incluso imágenes. El texto dictado no queda en el historial de `Win+V`. También puede pegar con `Shift+Insert` (consolas), apretar `Enter` después (chats) o solo copiar.
 - **Rápido**: con GPU, el texto aparece unos 250 ms después de soltar el atajo.
 - **Funciona con o sin GPU**: aprovecha la placa de video con Vulkan (NVIDIA, AMD o Intel), y si no hay, usa el procesador. Un solo instalador para todas las PCs, y se puede elegir el procesador a mano.
 - **Onda en pantalla** mientras grabás, en una pastilla chiquita que nunca le saca el foco a la app donde estás escribiendo.
@@ -66,8 +67,12 @@ Wister usa los modelos multilingües de Whisper en el formato de whisper.cpp. Se
 |---|---:|---|---:|---:|
 | `base` | 142 MB | PCs viejas; rápido pero se equivoca más | ~50 ms | ~0,5 s |
 | `small` | 466 MB | **Recomendado sin GPU** | ~80 ms | ~1,2–1,6 s |
+| `medium` | 1,5 GB | Mejor que `small`, pero lento sin GPU | — | — |
 | `large-v3-turbo-q5_0` | 547 MB | **Recomendado con GPU**: la mejor calidad por MB | ~80 ms | ~4–6 s |
 | `large-v3-turbo` | 1,5 GB | Sin cuantizar; casi no mejora a q5_0 | — | — |
+| `large-v3-q5_0` | 1,1 GB | La mejor calidad, y el único grande que traduce; más lento que turbo | — | — |
+
+Los modelos turbo no traducen al inglés: escriben en el idioma en que hablás. Para el atajo de traducir conviene `large-v3-q5_0`, `medium` o `small`. También podés usar otro modelo de Whisper en formato de whisper.cpp (por ejemplo, uno ajustado para tu idioma): poné el `.bin` en la carpeta de modelos y aparece en la lista.
 
 Los tiempos se midieron con `wister bench` en un Intel Core Ultra 7 265K con una RTX 5070 Ti (Vulkan). En tu PC van a variar. El detalle está en [`docs/fase-0.md`](docs/fase-0.md).
 
