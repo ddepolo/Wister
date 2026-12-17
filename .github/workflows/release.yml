@@ -31,7 +31,6 @@ jobs:
       # La misma versión que en la PC de desarrollo: los shaders de whisper.cpp se
       # compilan con el glslc del SDK.
       - uses: jakoch/install-vulkan-sdk-action@v1.8.1
-        id: vulkan
         with:
           vulkan_version: 1.4.357.0
           cache: true
@@ -40,8 +39,9 @@ jobs:
       # recompila solo si cambian las variables GGML_* (ver CLAUDE.md).
       - name: Compilar
         shell: powershell
+        # VULKAN_SDK ya lo deja la acción del SDK para todo el job. Su salida viene vacía
+        # cuando el SDK sale de la caché, y pasarla acá pisaba la variable.
         env:
-          VULKAN_SDK: ${{ steps.vulkan.outputs.VULKAN_SDK }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
