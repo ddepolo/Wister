@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy } from "svelte";
-  import { nombreAtajo, nombreTecla, teclaDeCodigo } from "./tipos";
+  import { nombreAtajo, nombreTecla, problemaDelAtajo, teclaDeCodigo } from "./tipos";
 
   let {
     atajo,
@@ -51,7 +51,7 @@
       aviso =
         e.key === "Meta"
           ? "La tecla Windows no se puede usar: abriría el menú Inicio."
-          : "Usá Ctrl, Shift, Alt o teclas F (F1–F24).";
+          : "Usá Ctrl, Shift, Alt, teclas F, o Ctrl o Alt con una letra, un número o el espacio.";
       return;
     }
     aviso = "";
@@ -66,6 +66,13 @@
     apretadas = apretadas.filter((t) => t !== vk);
     if (apretadas.length === 0 && combinacion.length > 0) {
       const nueva = combinacion.slice(0, 4);
+      const problema = problemaDelAtajo(nueva);
+      if (problema) {
+        // Se sigue capturando para que pruebe otra combinación.
+        aviso = problema;
+        combinacion = [];
+        return;
+      }
       terminar();
       oncambiar(nueva);
     }

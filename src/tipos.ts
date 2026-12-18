@@ -191,6 +191,29 @@ export function teclaDeCodigo(code: string): number | null {
   if (code in MODIFICADORES) return MODIFICADORES[code][0];
   const f = /^F(\d+)$/.exec(code);
   if (f && +f[1] >= 1 && +f[1] <= 24) return 0x70 + +f[1] - 1;
+  if (code === "Space") return 0x20;
+  // `code` es la posición física: con cualquier distribución, "KeyA" es la tecla de la A.
+  const letra = /^Key([A-Z])$/.exec(code);
+  if (letra) return letra[1].charCodeAt(0);
+  const numero = /^Digit(\d)$/.exec(code);
+  if (numero) return 0x30 + +numero[1];
+  return null;
+}
+
+/** Espacio, números y letras: solo van con Ctrl o Alt (ver `hotkey::atajo_valido`). */
+export const esTeclaComun = (vk: number) =>
+  vk === 0x20 || (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5a);
+
+/** Por qué no se puede usar un atajo, o `null` si se puede. */
+export function problemaDelAtajo(teclas: number[]): string | null {
+  const comunes = teclas.filter(esTeclaComun);
+  if (comunes.length === 0) return null;
+  if (comunes.length > 1) return "Usá una sola letra, número o espacio.";
+  const ctrl = teclas.some((t) => t === 0xa2 || t === 0xa3);
+  const alt = teclas.some((t) => t === 0xa4 || t === 0xa5);
+  if (!ctrl && !alt) return "Una letra, un número o el espacio van con Ctrl o Alt.";
+  if (ctrl && comunes[0] === 0x56) return "Ctrl+V no: Wister pega con esa combinación.";
+  if (teclas.some((t) => t >= 0x70 && t <= 0x87)) return "No combines teclas F con letras.";
   return null;
 }
 
@@ -198,6 +221,8 @@ export function nombreTecla(vk: number): string {
   const mod = Object.values(MODIFICADORES).find(([codigo]) => codigo === vk);
   if (mod) return mod[1];
   if (vk >= 0x70 && vk <= 0x87) return `F${vk - 0x70 + 1}`;
+  if (vk === 0x20) return "Espacio";
+  if (esTeclaComun(vk)) return String.fromCharCode(vk);
   return `0x${vk.toString(16)}`;
 }
 

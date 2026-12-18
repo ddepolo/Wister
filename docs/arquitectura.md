@@ -86,7 +86,7 @@ scripts/                    dev.ps1, build.ps1, logo.py
 
 ### Atajo (`hotkey.rs`)
 
-`RegisterHotKey` (lo que usa `tauri-plugin-global-shortcut`) no sirve: no avisa cuándo se **suelta** un atajo de solo modificadores y no distingue izquierda de derecha.
+`RegisterHotKey` (lo que usa `tauri-plugin-global-shortcut`) no alcanza: no avisa cuándo se **suelta** un atajo y no distingue izquierda de derecha. Se usa solo para reservar los atajos con tecla común (ver más abajo).
 
 Wister escucha el teclado con **Raw Input** (`RegisterRawInputDevices` con `RIDEV_INPUTSINK` sobre una ventana oculta):
 
@@ -94,8 +94,10 @@ Wister escucha el teclado con **Raw Input** (`RegisterRawInputDevices` con `RIDE
 - Raw Input informa `VK_SHIFT`/`VK_CONTROL` sin lado: el lado sale del scan code (Shift) o del prefijo E0 (Ctrl, Alt). Se descartan las teclas "falsas" que genera el teclado (VKey 0xFF, y los Shift con E0 que acompañan a las flechas con Bloq Num).
 - Las teclas inyectadas con `SendInput`, como el propio `Ctrl+V` de Wister, llegan sin dispositivo (`hDevice` nulo) y se ignoran.
 - Windows admite un registro de Raw Input por tipo de dispositivo y por proceso. El de Wister reemplaza el del teclado que hace tao (el runtime de Tauri), que solo sirve para eventos de dispositivo que no se usan.
-- Las teclas **no se tragan**: le siguen llegando a la app activa. Por eso tocar otra tecla con el atajo apretado cancela el dictado, y así los atajos comunes siguen funcionando.
-- Atajos permitidos: `Ctrl`, `Shift` y `Alt` de cada lado, y F1–F24. `Win` no, porque Raw Input solo observa y no puede impedir que abra el menú Inicio (para eso haría falta un hook que inyecte `VK_NONE`, como AutoHotkey). Las letras tampoco, porque se escribirían mientras se dicta.
+- En los atajos de solo modificadores y teclas F, las teclas **no se tragan**: le siguen llegando a la app activa. Por eso tocar otra tecla con el atajo apretado cancela el dictado, y así los atajos comunes siguen funcionando.
+- Atajos permitidos: `Ctrl`, `Shift` y `Alt` de cada lado, F1–F24, y `Ctrl` o `Alt` con **una** tecla común (letra, número o espacio). `Win` no, porque Raw Input solo observa y no puede impedir que abra el menú Inicio. `Ctrl+V` tampoco, porque Wister pega con esa combinación y se tragaría su propio pegado.
+- **Atajos con tecla común**: se reservan con `RegisterHotKey` para que la app activa no reciba la tecla (si no, `Ctrl+Espacio` abriría el autocompletado de un editor). `RegisterHotKey` ata la combinación al hilo que la registra, así que `configurar` y `pausar` le piden la reserva al hilo `wister-atajo` con un mensaje (`WM_RESERVAR`) y esperan la respuesta: si otro programa ya usa la combinación, `guardar_config` devuelve el error y no guarda. Cuando la combinación coincide, Windows se traga la tecla común también para Raw Input (llega solo al soltarla), así que el `WM_HOTKEY` se toma como la tecla apretada. Mientras se captura un atajo nuevo, la reserva se suelta.
+- **`Alt`**: apretar y soltar `Alt` sin otra tecla en el medio activa la barra de menú de la app. Al completarse un atajo con `Alt`, se inyecta la tecla sin asignar `0xE8` (el mismo truco que AutoHotkey); llega sin dispositivo y Wister la ignora.
 
 El `Detector` es una máquina de estados sin nada de Win32 y con tests: `Reposo → Activo → (Fin | Cancelado)`, ignorando las repeticiones automáticas de las teclas.
 

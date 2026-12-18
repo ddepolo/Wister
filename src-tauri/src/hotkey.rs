@@ -3,9 +3,13 @@
 //! `Detector` es la máquina de estados, sin nada de Win32, para poder testearla.
 //! La alimenta Raw Input, en el submódulo `windows`.
 //!
-//! Las teclas del atajo nunca se tragan: le siguen llegando a la app activa.
-//! Por eso, si mientras el atajo está apretado se toca cualquier otra tecla
+//! Los atajos de solo modificadores y teclas F no se tragan: le siguen llegando a la
+//! app activa. Por eso, si mientras el atajo está apretado se toca cualquier otra tecla
 //! (`Ctrl+Shift+T`, `Ctrl+Shift+←`...), el dictado se cancela.
+//!
+//! Un atajo con una tecla común (`Ctrl+Espacio`, `Alt+D`) además se reserva con
+//! `RegisterHotKey`, para que la app activa no la reciba; Raw Input la sigue viendo y
+//! se usa igual para saber cuándo se suelta.
 //!
 //! Con manos libres, un toque corto (que si no se descartaría) deja grabando sin
 //! tener que mantener nada: el próximo toque termina y `Esc` cancela.
@@ -29,20 +33,72 @@ pub mod vk {
 /// Atajo por defecto: `Ctrl` + `Shift` izquierdos.
 pub const ATAJO_POR_DEFECTO: [u32; 2] = [vk::LCONTROL, vk::LSHIFT];
 
-/// Teclas que se pueden usar en un atajo: `Ctrl`, `Shift` y `Alt` de cada lado, y
-/// F1–F24. `Win` no, porque Raw Input no puede evitar que abra el menú Inicio, y las
-/// letras tampoco, porque se escribirían en la app mientras se dicta.
+/// Teclas que se pueden usar en un atajo: `Ctrl`, `Shift` y `Alt` de cada lado,
+/// F1–F24 y las teclas comunes (ver `tecla_comun`). `Win` no, porque Raw Input no puede
+/// evitar que abra el menú Inicio.
 pub fn tecla_permitida(codigo: u32) -> bool {
-    matches!(codigo, 0xA0..=0xA5 | 0x70..=0x87)
+    matches!(codigo, 0xA0..=0xA5 | 0x70..=0x87) || tecla_comun(codigo)
+}
+
+/// Espacio, números y letras. Solo van con `Ctrl` o `Alt` y se reservan con
+/// `RegisterHotKey`: si no, se escribirían en la app mientras se dicta.
+pub fn tecla_comun(codigo: u32) -> bool {
+    matches!(codigo, 0x20 | 0x30..=0x39 | 0x41..=0x5A)
+}
+
+const VK_V: u32 = 0x56;
+
+fn es_ctrl(t: u32) -> bool {
+    matches!(t, 0xA2 | 0xA3)
+}
+
+fn es_alt(t: u32) -> bool {
+    matches!(t, 0xA4 | 0xA5)
+}
+
+fn es_shift(t: u32) -> bool {
+    matches!(t, 0xA0 | 0xA1)
 }
 
 pub fn atajo_valido(teclas: &[u32]) -> bool {
     let mut unicas = teclas.to_vec();
     unicas.sort_unstable();
     unicas.dedup();
+    let comunes: Vec<u32> = teclas.iter().copied().filter(|&t| tecla_comun(t)).collect();
+    let con_ctrl = teclas.iter().any(|&t| es_ctrl(t));
+    let comun_ok = match comunes[..] {
+        [] => true,
+        // `Ctrl+V` (y `Ctrl+Shift+V`) los usa Wister para pegar: si los reservara, se
+        // tragaría su propio pegado.
+        [VK_V] if con_ctrl => false,
+        [_] => con_ctrl || teclas.iter().any(|&t| es_alt(t)),
+        _ => false,
+    };
     (1..=4).contains(&teclas.len())
         && unicas.len() == teclas.len()
         && teclas.iter().all(|&t| tecla_permitida(t))
+        && comun_ok
+}
+
+/// Modificadores y tecla para `RegisterHotKey`, si el atajo tiene una tecla común.
+/// `RegisterHotKey` no distingue lados: con `Ctrl izq. + Espacio` también reserva
+/// `Ctrl der. + Espacio`.
+pub fn combinacion_reservable(teclas: &[u32]) -> Option<(u32, u32)> {
+    const MOD_ALT: u32 = 0x1;
+    const MOD_CONTROL: u32 = 0x2;
+    const MOD_SHIFT: u32 = 0x4;
+    let tecla = teclas.iter().copied().find(|&t| tecla_comun(t))?;
+    let mut mods = 0;
+    for &t in teclas {
+        if es_alt(t) {
+            mods |= MOD_ALT;
+        } else if es_ctrl(t) {
+            mods |= MOD_CONTROL;
+        } else if es_shift(t) {
+            mods |= MOD_SHIFT;
+        }
+    }
+    Some((mods, tecla))
 }
 
 /// Por debajo de esto se considera un toque accidental.
@@ -228,6 +284,15 @@ impl Atajos {
             && self.traducir.as_ref().map_or(&[][..], |d| &d.teclas[..]) == traducir
     }
 
+    /// Si el atajo tiene `Alt` (ver `windows::enmascarar_alt`).
+    pub fn tiene_alt(&self, cual: Cual) -> bool {
+        let detector = match cual {
+            Cual::Dictar => Some(&self.dictar),
+            Cual::Traducir => self.traducir.as_ref(),
+        };
+        detector.is_some_and(|d| d.teclas.iter().any(|&t| es_alt(t)))
+    }
+
     /// Los eventos que genera una tecla, en orden: primero el del atajo principal, así un
     /// `Cancelado` llega antes que el `Inicio` del otro.
     pub fn tecla(&mut self, codigo: u32, abajo: bool, ahora: Instant) -> Vec<(Cual, Evento)> {
@@ -260,22 +325,27 @@ pub use windows::{configurar, escuchar, pausar};
 #[cfg(windows)]
 mod windows {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Instant;
+    use std::sync::{mpsc, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     use anyhow::{bail, Context, Result};
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, SendInput, UnregisterHotKey, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_KEYUP,
+    };
     use windows_sys::Win32::UI::Input::{
         GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE,
         RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEKEYBOARD,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DispatchMessageW, GetMessageW, TranslateMessage, MSG, RI_KEY_BREAK,
-        RI_KEY_E0, WM_INPUT,
+        CreateWindowExW, DispatchMessageW, GetMessageW, PostThreadMessageW, TranslateMessage, MSG,
+        RI_KEY_BREAK, RI_KEY_E0, WM_APP, WM_HOTKEY, WM_INPUT,
     };
 
-    use super::{Atajos, Cual, Evento};
+    use super::{combinacion_reservable, Atajos, Cual, Evento};
 
     struct Atajo {
         detector: Mutex<Atajos>,
@@ -285,19 +355,46 @@ mod windows {
     static ATAJO: OnceLock<Atajo> = OnceLock::new();
     static PAUSADO: AtomicBool = AtomicBool::new(false);
 
+    /// El hilo del atajo: `RegisterHotKey` asocia la combinación al hilo que la registra,
+    /// así que las reservas se le piden a él con `WM_RESERVAR`.
+    static HILO: OnceLock<u32> = OnceLock::new();
+    static RESPUESTA: Mutex<Option<mpsc::Sender<Result<(), String>>>> = Mutex::new(None);
+    /// Un pedido de reserva por vez.
+    static PEDIDOS: Mutex<()> = Mutex::new(());
+    const WM_RESERVAR: u32 = WM_APP + 1;
+    const ID_DICTAR: i32 = 1;
+    const ID_TRADUCIR: i32 = 2;
+
     /// Cambia el atajo sin reiniciar la escucha. Si no cambió nada, no hace nada: así
-    /// guardar otra opción no corta un dictado con manos libres.
-    pub fn configurar(teclas: &[u32], traducir: &[u32], manos_libres: bool) {
-        if let Some(atajo) = ATAJO.get() {
-            if let Ok(mut d) = atajo.detector.lock() {
-                if !d.iguales(teclas, traducir, manos_libres) {
-                    *d = Atajos::new(teclas, traducir, manos_libres);
-                }
+    /// guardar otra opción no corta un dictado con manos libres. Si la combinación nueva
+    /// no se puede reservar (la usa otro programa), deja la anterior y devuelve el error.
+    pub fn configurar(teclas: &[u32], traducir: &[u32], manos_libres: bool) -> Result<(), String> {
+        let Some(atajo) = ATAJO.get() else {
+            return Ok(());
+        };
+        let anterior = {
+            let Ok(mut d) = atajo.detector.lock() else {
+                return Ok(());
+            };
+            if d.iguales(teclas, traducir, manos_libres) {
+                return Ok(());
             }
+            std::mem::replace(&mut *d, Atajos::new(teclas, traducir, manos_libres))
+        };
+        if let Err(e) = pedir_reserva() {
+            if let Ok(mut d) = atajo.detector.lock() {
+                *d = anterior;
+            }
+            if let Err(e) = pedir_reserva() {
+                log::warn!("{e}");
+            }
+            return Err(e);
         }
+        Ok(())
     }
 
-    /// Con el atajo en pausa no se dispara nada (la configuración está capturando uno nuevo).
+    /// Con el atajo en pausa no se dispara nada (la configuración está capturando uno
+    /// nuevo) y la combinación no queda reservada, para poder volver a elegirla.
     pub fn pausar(pausado: bool) {
         PAUSADO.store(pausado, Ordering::Relaxed);
         // Al volver se arranca de cero: lo que se apretó durante la pausa no cuenta.
@@ -308,6 +405,64 @@ mod windows {
                 }
             }
         }
+        if let Err(e) = pedir_reserva() {
+            log::warn!("{e}");
+        }
+    }
+
+    /// Le pide al hilo del atajo que reserve las combinaciones actuales y espera la respuesta.
+    fn pedir_reserva() -> Result<(), String> {
+        // Si el hilo todavía no arrancó, va a reservar lo que haya cuando arranque.
+        let Some(&hilo) = HILO.get() else {
+            return Ok(());
+        };
+        let _turno = PEDIDOS.lock();
+        let (tx, rx) = mpsc::channel();
+        if let Ok(mut r) = RESPUESTA.lock() {
+            *r = Some(tx);
+        }
+        if unsafe { PostThreadMessageW(hilo, WM_RESERVAR, 0, 0) } == 0 {
+            return Err("no se pudo avisarle al hilo del atajo".into());
+        }
+        rx.recv_timeout(Duration::from_secs(2))
+            .unwrap_or_else(|_| Err("el hilo del atajo no respondió".into()))
+    }
+
+    /// Reserva con `RegisterHotKey` los atajos que tienen una tecla común, para que la app
+    /// activa no la reciba. Se llama siempre desde el hilo del atajo.
+    unsafe fn reservar() -> Result<(), String> {
+        UnregisterHotKey(std::ptr::null_mut(), ID_DICTAR);
+        UnregisterHotKey(std::ptr::null_mut(), ID_TRADUCIR);
+        if PAUSADO.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let Some((dictar, traducir)) = ATAJO.get().and_then(|a| {
+            let d = a.detector.lock().ok()?;
+            Some((
+                d.dictar.teclas.clone(),
+                d.traducir
+                    .as_ref()
+                    .map(|t| t.teclas.clone())
+                    .unwrap_or_default(),
+            ))
+        }) else {
+            return Ok(());
+        };
+        // Se intentan los dos aunque uno falle: al arrancar, mejor reservar lo que se pueda.
+        let mut resultado = Ok(());
+        for (id, teclas, cual) in [
+            (ID_DICTAR, dictar, "el atajo"),
+            (ID_TRADUCIR, traducir, "el atajo para traducir"),
+        ] {
+            if let Some((mods, tecla)) = combinacion_reservable(&teclas) {
+                if RegisterHotKey(std::ptr::null_mut(), id, mods, tecla) == 0 && resultado.is_ok() {
+                    resultado = Err(format!(
+                        "La combinación de {cual} ya la usa otro programa o Windows: elegí otra."
+                    ));
+                }
+            }
+        }
+        resultado
     }
 
     /// Escucha el teclado con Raw Input en un hilo propio y le pasa cada evento del
@@ -338,8 +493,33 @@ mod windows {
                     log::error!("{e:#}");
                     return;
                 }
+                // La cola de mensajes del hilo ya existe (la creó la ventana): desde acá
+                // se le pueden pedir reservas.
+                let _ = HILO.set(GetCurrentThreadId());
+                if let Err(e) = reservar() {
+                    log::warn!(
+                        "{e} (el atajo anda igual, pero la app activa también recibe la tecla)"
+                    );
+                }
                 let mut msg: MSG = std::mem::zeroed();
                 while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    if msg.message == WM_RESERVAR {
+                        let resultado = reservar();
+                        match RESPUESTA.lock().ok().and_then(|mut r| r.take()) {
+                            Some(tx) => {
+                                let _ = tx.send(resultado);
+                            }
+                            None => {
+                                if let Err(e) = resultado {
+                                    log::warn!("{e}");
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if msg.message == WM_HOTKEY {
+                        combinacion_apretada(msg.wParam as i32);
+                    }
                     if msg.message == WM_INPUT {
                         procesar(msg.lParam as HRAWINPUT);
                     }
@@ -416,13 +596,67 @@ mod windows {
             return;
         };
         let abajo = teclado.Flags as u32 & RI_KEY_BREAK == 0;
-        let eventos = atajo
+        alimentar(atajo, codigo, abajo);
+    }
+
+    /// Una combinación reservada con `RegisterHotKey` se apretó. Windows se traga la tecla
+    /// común también para Raw Input (solo llega cuando se suelta), así que este aviso hace
+    /// de tecla apretada. Las repeticiones automáticas también avisan: el detector las ignora.
+    fn combinacion_apretada(id: i32) {
+        let Some(atajo) = ATAJO.get() else {
+            return;
+        };
+        let tecla = atajo.detector.lock().ok().and_then(|d| {
+            let teclas = match id {
+                ID_DICTAR => d.dictar.teclas.clone(),
+                ID_TRADUCIR => d.traducir.as_ref()?.teclas.clone(),
+                _ => return None,
+            };
+            combinacion_reservable(&teclas).map(|(_, tecla)| tecla)
+        });
+        if let Some(tecla) = tecla {
+            alimentar(atajo, tecla, true);
+        }
+    }
+
+    fn alimentar(atajo: &Atajo, codigo: u32, abajo: bool) {
+        let (eventos, alt) = atajo
             .detector
             .lock()
-            .map(|mut d| d.tecla(codigo, abajo, Instant::now()))
+            .map(|mut d| {
+                let eventos = d.tecla(codigo, abajo, Instant::now());
+                let alt = abajo && eventos.iter().any(|(cual, _)| d.tiene_alt(*cual));
+                (eventos, alt)
+            })
             .unwrap_or_default();
+        if alt {
+            enmascarar_alt();
+        }
         for (cual, evento) in eventos {
             (atajo.enviar)(cual, evento);
+        }
+    }
+
+    /// Si se aprieta y se suelta `Alt` sin otra tecla en el medio, Windows activa la barra
+    /// de menú de la app. Una tecla que no usa nadie (0xE8, sin asignar) en el medio lo
+    /// evita, igual que hace AutoHotkey. Llega sin dispositivo, así que Wister la ignora.
+    fn enmascarar_alt() {
+        const VK_SIN_ASIGNAR: u16 = 0xE8;
+        let evento = |flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_SIN_ASIGNAR,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let entradas = [evento(0), evento(KEYEVENTF_KEYUP)];
+        unsafe {
+            SendInput(2, entradas.as_ptr(), std::mem::size_of::<INPUT>() as i32);
         }
     }
 
@@ -483,6 +717,56 @@ mod tests {
         assert!(!atajo_valido(&[0x41])); // una letra
         assert!(!atajo_valido(&[0xA2, 0x5B])); // Ctrl + Win
         assert!(!atajo_valido(&[0xA2, 0xA2])); // repetida
+    }
+
+    const ESPACIO: u32 = 0x20;
+    const D: u32 = 0x44;
+
+    #[test]
+    fn una_tecla_comun_va_con_ctrl_o_alt() {
+        assert!(atajo_valido(&[vk::LCONTROL, ESPACIO]));
+        assert!(atajo_valido(&[0xA4, D])); // Alt + D
+        assert!(atajo_valido(&[vk::LCONTROL, vk::LSHIFT, 0x31])); // Ctrl + Shift + 1
+        assert!(!atajo_valido(&[ESPACIO])); // sola
+        assert!(!atajo_valido(&[vk::LSHIFT, D])); // Shift + D escribiría una D
+        assert!(!atajo_valido(&[vk::LCONTROL, D, ESPACIO])); // dos comunes
+        assert!(!atajo_valido(&[0x78, D])); // F9 + D
+    }
+
+    #[test]
+    fn ctrl_v_no_se_puede_usar_porque_wister_pega_con_el() {
+        assert!(!atajo_valido(&[vk::LCONTROL, 0x56]));
+        assert!(!atajo_valido(&[vk::LCONTROL, vk::LSHIFT, 0x56]));
+        assert!(atajo_valido(&[0xA4, 0x56])); // Alt + V sí
+    }
+
+    #[test]
+    fn solo_se_reservan_los_atajos_con_tecla_comun() {
+        assert_eq!(combinacion_reservable(&ATAJO_POR_DEFECTO), None);
+        assert_eq!(combinacion_reservable(&[0xA4, 0x78]), None); // Alt + F9
+        assert_eq!(
+            combinacion_reservable(&[vk::LCONTROL, ESPACIO]),
+            Some((0x2, ESPACIO))
+        );
+        assert_eq!(
+            combinacion_reservable(&[0xA3, 0xA5, vk::LSHIFT, D]),
+            Some((0x2 | 0x1 | 0x4, D))
+        );
+    }
+
+    #[test]
+    fn ctrl_espacio_dicta_al_soltar() {
+        let mut d = Detector::new(&[vk::LCONTROL, ESPACIO], false);
+        let t0 = Instant::now();
+        let en = |ms| t0 + Duration::from_millis(ms);
+        assert_eq!(d.tecla(vk::LCONTROL, true, en(0)), None);
+        assert_eq!(d.tecla(ESPACIO, true, en(10)), Some(Evento::Inicio));
+        // La repetición del espacio no cuenta como otra tecla.
+        assert_eq!(d.tecla(ESPACIO, true, en(600)), None);
+        assert_eq!(
+            d.tecla(ESPACIO, false, en(1010)),
+            Some(Evento::Fin { ms: 1000 })
+        );
     }
 
     const A: u32 = 0x41;
@@ -708,6 +992,10 @@ mod tests {
             &ATAJO_POR_DEFECTO
         ));
         assert!(!atajo_traducir_valido(&[A], &ATAJO_POR_DEFECTO));
+        assert!(atajo_traducir_valido(
+            &[vk::LCONTROL, 0x20],
+            &ATAJO_POR_DEFECTO
+        ));
     }
 
     #[test]

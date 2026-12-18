@@ -215,21 +215,24 @@ pub fn obtener_config(app: AppHandle) -> Config {
         .unwrap_or_else(|| cargar(&app))
 }
 
+const ATAJO_INVALIDO: &str = "Un atajo usa Ctrl, Shift, Alt o teclas F, o Ctrl o Alt con una \
+     letra, un número o el espacio (Ctrl+V no, porque Wister pega con él).";
+
 #[tauri::command]
 pub fn guardar_config(app: AppHandle, config: Config) -> Result<(), String> {
     if !hotkey::atajo_valido(&config.atajo) {
-        return Err("ese atajo no se puede usar: elegí Ctrl, Shift, Alt o teclas F".into());
+        return Err(ATAJO_INVALIDO.into());
     }
     if !hotkey::atajo_traducir_valido(&config.atajo_traducir, &config.atajo) {
-        return Err(
-            "el atajo para traducir tiene que ser distinto del principal y usar Ctrl, Shift, Alt o teclas F"
-                .into(),
-        );
+        return Err(format!(
+            "el atajo para traducir tiene que ser distinto del principal. {ATAJO_INVALIDO}"
+        ));
     }
+    // Antes de guardar: si otro programa ya usa la combinación, no se guarda.
+    #[cfg(windows)]
+    hotkey::configurar(&config.atajo, &config.atajo_traducir, config.manos_libres)?;
     guardar(&app, &config).map_err(|e| format!("{e:#}"))?;
     aplicar_tema(&app, config.tema);
-    #[cfg(windows)]
-    hotkey::configurar(&config.atajo, &config.atajo_traducir, config.manos_libres);
     // Si Wister todavía está arrancando, el hilo de dictado va a leer el archivo recién guardado.
     if let Some(actual) = app.try_state::<ConfigActual>() {
         if let Ok(mut c) = actual.0.lock() {

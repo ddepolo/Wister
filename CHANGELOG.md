@@ -4,6 +4,14 @@ Los cambios de cada versión. El formato sigue [Keep a Changelog](https://keepac
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Atajos con una letra, un número o el espacio**, junto con `Ctrl` o `Alt`: por ejemplo `Ctrl+Espacio` o `Alt+D`. Wister reserva la combinación, así que la app activa no la recibe (no se escribe el espacio ni se dispara el atajo de la app). Si otro programa ya la usa, Configuración lo avisa y deja el atajo anterior. `Ctrl+V` no se puede elegir porque Wister pega con él.
+
+### Corregido
+
+- Con un atajo que incluye `Alt`, al soltarlo se activaba la barra de menú de la app (por ejemplo, en el Bloc de notas).
+
 ## [0.6.0] - 2026-12-17
 
 Atajo para traducir al inglés, más modelos de voz y más formas de pegar el texto.
